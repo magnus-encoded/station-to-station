@@ -186,7 +186,8 @@ internal fun TicketAtTheDoor(admissions: List<StoredAdmission>) {
         // The card's own padding and border, inside the width the Room gives it.
         val inner = maxWidth - 30.dp
         when (val door = shown) {
-            is AtTheDoor.Shown -> Box(
+            is AtTheDoor.Shown -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
                 Modifier
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White)
@@ -200,6 +201,13 @@ internal fun TicketAtTheDoor(admissions: List<StoredAdmission>) {
                     linearHeight = 110.dp,
                     description = "Your ticket's barcode${page.label?.let { ", $it" }.orEmpty()}. Hold it up to be scanned.",
                 )
+            }
+            // The page under the redraw: row, seat and entrance are printed there.
+            originals.file(admission.original)?.let { file ->
+                Box(Modifier.padding(top = 12.dp)) {
+                    OriginalAtTheDoor(file, admission.page, page.label, border = LineLit, caption = Muted) {}
+                }
+            }
             }
             is AtTheDoor.Original -> OriginalAtTheDoor(door.file, admission.page, page.label, border = LineLit, caption = Muted) {
                 Text(

@@ -60,7 +60,11 @@ val ParsedTicket.originals: Set<String> get() = admissions.mapNotNull { it.origi
  * Admission redraws, or [original] is null.
  */
 fun ParsedTicket.keepingOriginal(original: String?): ParsedTicket =
-    if (original == null) this else copy(admissions = admissions.map { if (it.redrawable == true) it else it.withOriginal(original) })
+    if (original == null) this else copy(admissions = admissions.map { it.withOriginal(original) })
 
-/** Whether any Admission of this ticket needs its original kept: one that did not redraw. */
-val ParsedTicket.needsOriginal: Boolean get() = admissions.any { it.redrawable != true }
+/**
+ * Whether this ticket's original is kept: whenever it has an Admission. One that did
+ * not redraw is shown from it; one that did still shows its page under the redraw,
+ * since the page carries what the barcode does not — row, seat, entrance.
+ */
+val ParsedTicket.needsOriginal: Boolean get() = admissions.isNotEmpty()

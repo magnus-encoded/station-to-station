@@ -294,7 +294,7 @@ class TicketParsingTest {
             date = "24-06-2027",
         ).keepingOriginal("kept.pdf")
 
-        assertEquals(listOf(null, "kept.pdf"), parsed.admissions.map { it.original })
+        assertEquals(listOf("kept.pdf", "kept.pdf"), parsed.admissions.map { it.original })
         assertEquals("g1", (routeTicket(parsed, gigs, LocalDate.of(2027, 1, 1)) as TicketRouting.AlreadyKnown).gig.id)
     }
 
@@ -312,11 +312,11 @@ class TicketParsingTest {
     }
 
     @Test
-    fun aTicketThatRedrawsKeepsNoOriginal() {
+    fun aTicketThatRedrawsStillKeepsItsOriginalForTheSeat() {
         val drawn = ParsedTicket(admissions = drawnQr(), artist = "Kaizers Orchestra")
 
-        assertFalse(drawn.needsOriginal)
-        assertEquals(listOf<String?>(null), drawn.keepingOriginal("kept.pdf").admissions.map { it.original })
+        assertTrue(drawn.needsOriginal)
+        assertEquals(listOf<String?>("kept.pdf"), drawn.keepingOriginal("kept.pdf").admissions.map { it.original })
     }
 
     @Test

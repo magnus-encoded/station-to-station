@@ -103,17 +103,22 @@ and digits. `Rockefeller,Oslo` and `Rockefeller, Oslo` fold to the same key.
    `performer`, `performing`, `headliner` / `venue`, `location`, `place`, `where`,
    `hall`). The value can also be on the next line when the label stands alone. A label
    line is never guessed as anything else. The first match wins.
-3. **`X at Y`** / `X live at Y` / `X @ Y`, on a line that is not a date line.
+3. **`X at Y`** / `X live at Y` / `X @ Y`, on a line that is not a date line and not
+   part of a **sentence** (below): Norwegian `at` is "that", and Eventim's terms line
+   `- Vennligst kontroller at billetten er satt opp …` split on it.
 4. **Guessing**, for whatever is still missing. Only **guessable** lines are
    candidates. A guessable line:
    - has at least 2 letters and at most 80 characters
    - has no digit (a code, price, address or door time)
    - has no `/` (a seating category, `STÅPLASS/STANDING`)
    - doesn't end in `:`, `!` or `?` (a heading, or an ad's tagline)
+   - is not part of a **sentence**: more than 8 words, ending in `.` or `,`, starting
+     with a lowercase letter (below the first line), or followed by a line that does
    - is not a **ticket banner**: a caps line whose folded text contains `ticket`,
      `billett` or `biljett` (`TICKETLINE`, `BILLETTSERVICE`, `E-TICKET`). See below.
 
-   A **caps line** is a guessable line where at least 4 in 5 letters are uppercase.
+   A **caps line** is a guessable line with at least 4 letters, at least 4 in 5 of
+   them uppercase. (`NOR`, a buyer's country code, is not one.)
    - **Around the date:** when the reading has no caps line, and there is a guessable
      line both above and below the night's date line, the nearest guessable line above
      it is the artist and the nearest guessable line below it is the venue. Lines in

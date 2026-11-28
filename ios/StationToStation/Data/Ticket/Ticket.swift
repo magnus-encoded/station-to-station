@@ -474,7 +474,7 @@ private func guess(_ lines: [String], calendar: Calendar) -> Guess {
 
     if found.artist == nil || found.venue == nil {
         for (index, line) in lines.enumerated()
-        where !dateLines.contains(index) && !taken.contains(index) {
+        where !dateLines.contains(index) && !taken.contains(index) && !isInSentence(index, lines) {
             guard let (left, right) = readAtSeparator(line, calendar: calendar) else { continue }
             if found.artist == nil { found.artist = left }
             if found.venue == nil { found.venue = right }
@@ -486,7 +486,7 @@ private func guess(_ lines: [String], calendar: Calendar) -> Guess {
     guard found.artist == nil || found.venue == nil else { return found }
 
     let pool = lines.indices.filter {
-        !dateLines.contains($0) && !taken.contains($0) && isGuessable(lines[$0])
+        !dateLines.contains($0) && !taken.contains($0) && isGuessable(lines[$0]) && !isInSentence($0, lines)
     }
     let shouty = pool.filter { isShouty(lines[$0]) }
 
@@ -602,6 +602,25 @@ func carriesMoreThanAName(_ artist: String) -> Bool {
         || artist.range(of: #"\s[-–—]\s"#, options: .regularExpression) != nil
 }
 
+/// Part of a sentence, not a name: a line of more than `sentenceWords` words or one
+/// ending in `.` or `,`, or a line a sentence wraps across — the next line goes on in
+/// lowercase, or this one does. Eventim prints `Vennligst kontroller` / `billetten er
+/// satt opp med riktig arrangement, dato og tidspunkt`, and the two halves became the
+/// artist and venue. A band spelled in lowercase costs a field to type.
+private func isInSentence(_ index: Int, _ lines: [String]) -> Bool {
+    let line = lines[index]
+    if line.split(whereSeparator: { $0.isWhitespace }).count > sentenceWords { return true }
+    if let last = line.trimmingCharacters(in: .whitespaces).last, ".,".contains(last) { return true }
+    if startsLowercase(line) && index > 0 { return true }
+    return index + 1 < lines.count && startsLowercase(lines[index + 1])
+}
+
+private let sentenceWords = 8
+
+private func startsLowercase(_ line: String) -> Bool {
+    line.first?.isLowercase == true
+}
+
 private func isGuessable(_ line: String) -> Bool {
     guard isUsableName(line) else { return false }
     if line.unicodeScalars.contains(where: { CharacterSet.decimalDigits.contains($0) }) { return false }
@@ -634,7 +653,7 @@ private let ticketWords = ["ticket", "billett", "biljett"]
 /// not the prose above or below it on the page. Only ever asked of a guessable line.
 private func isShouty(_ line: String) -> Bool {
     let letters = line.filter(\.isLetter)
-    guard letters.count >= 2 else { return false }
+    guard letters.count >= 4 else { return false }
     let upper = letters.filter(\.isUppercase).count
     return Double(upper) / Double(letters.count) >= 0.8
 }

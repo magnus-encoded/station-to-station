@@ -1,0 +1,81 @@
+{
+  "about": "An Eventim PDF from 2026-11-28 (#TBD), text layer as Poppler reads it; the name, codes, seat and order numbers are redacted. Its terms line '- Vennligst kontroller at billetten er satt opp med riktig arrangement, dato og tidspunkt.' split on the Norwegian 'at' ('that') and became the artist and venue. Pins that a sentence is never read as 'X at Y' nor guessed as a name.",
+  "readings": [
+    {
+      "origin": "textLayer",
+      "lines": [
+        "████",
+        "Bookingdetaljer",
+        "Kari Nordmann",
+        "NOR",
+        "Ordrenummer:",
+        "Ordredato:",
+        "Betalingsmetode:",
+        "E-billett kode:",
+        "████",
+        "26.nov.26 16.52",
+        "Nicht erfasst",
+        "████",
+        "Stageway, ATL & Ramalama presenterer:",
+        "████",
+        "████",
+        "-------------------------------------------------------------------------------------------------------------------",
+        "Dumdumboys – XL [romertallførti]",
+        "Dørene åpner 18:00",
+        "28. nov. 2026 kl. 20.00",
+        "Trondheim Spektrum",
+        "Klostergata 90, 7030 Trondheim",
+        "Kunde: Kari Nordmann",
+        "Fribillett",
+        "NOK 0.00",
+        "OrdreID: 0000000001",
+        "Rad",
+        "████",
+        "Sete Inngang/seksjon",
+        "████",
+        "████",
+        "------------------------------------------------------------------------------------------------------------------Salgs- og leveringsbetingelser:",
+        "- Vennligst kontroller at billetten er satt opp med riktig arrangement, dato og tidspunkt.",
+        "- Billetten kan ikke refunderes.",
+        "- www.eventim.no formidler bare billettsalget og er ikke ansvarlig for",
+        "arrangementets gjennomførelse. Eventuelle krav om refusjon eller klager",
+        "vedrørende arrangementet, skal derfor rettes direkte mot arrangøren.",
+        "- For tilgang til arrangørens kontaktopplysninger, kontakt www.eventim.no.",
+        "- Billettgebyr refunderes ikke.",
+        "- www.eventim.no informerer om eventuelle endringer eller kanselleringer.",
+        "- Overdragelse og annen overgang av billetter er underlagt Lov om forbud mot",
+        "- prispåslag ved videresalg av billetter til kultur- og idrettsarrangement",
+        "(LOV-200706-29nr86).",
+        "- For øvrig henviser vi til www.eventim.no."
+      ]
+    }
+  ],
+  "barcodes": [
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-EVENTIM-QR"
+    }
+  ],
+  "expected": {
+    "artist": {
+      "value": "Dumdumboys – XL [romertallførti]",
+      "support": "textLayer"
+    },
+    "venue": {
+      "value": "Trondheim Spektrum",
+      "support": "textLayer"
+    },
+    "date": {
+      "value": "28-11-2026",
+      "support": "textLayer"
+    },
+    "admissions": [
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-EVENTIM-QR",
+        "corroborated": false
+      }
+    ],
+    "skipsPrompt": false
+  }
+}
