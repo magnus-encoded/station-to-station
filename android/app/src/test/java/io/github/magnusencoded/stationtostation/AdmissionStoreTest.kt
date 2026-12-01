@@ -2,7 +2,9 @@ package io.github.magnusencoded.stationtostation
 
 import io.github.magnusencoded.stationtostation.data.StoredAdmission
 import io.github.magnusencoded.stationtostation.data.StoredAttendance
+import io.github.magnusencoded.stationtostation.data.TicketSeat
 import io.github.magnusencoded.stationtostation.data.TimelineStore
+import io.github.magnusencoded.stationtostation.data.mergedAdmissions
 import io.github.magnusencoded.stationtostation.data.toAdmissionBase64
 import io.github.magnusencoded.stationtostation.data.unionAttendance
 import kotlinx.coroutines.runBlocking
@@ -213,5 +215,54 @@ class AdmissionStoreTest {
         assertEquals(listOf(admission("A"), admission("B")), merged.admissions)
         assertEquals(merged, unionAttendance(other, kept))
         assertTrue(unionAttendance(StoredAttendance(), StoredAttendance()).admissions.isEmpty())
+    }
+
+    @Test
+    fun `an Admission's seat survives a save and a load, and one with none is written as before`() = runBlocking {
+        val file = tempFile()
+        val store = TimelineStore(file)
+        val id = store.createLocalGig("14-09-2099", "Paper Cranes", "The Long Room")
+        val seated = admission("SYNTHETIC-SEATED").copy(section = "B", row = "5", seat = "12")
+
+        store.attachAdmissions(id, listOf(seated, admission("SYNTHETIC-STANDING", page = 1)))
+
+        val loaded = store.load().gigAttendance[id]?.admissions.orEmpty()
+        assertEquals(TicketSeat("B", "5", "12"), loaded[0].seatOrNull)
+        assertEquals(null, loaded[1].seatOrNull)
+        val written = Json.parseToJsonElement(file.readText()).jsonObject["gigAttendance"]!!.jsonObject[id]!!
+            .jsonObject["admissions"]!!.jsonArray
+        assertFalse("row" in written[1].jsonObject)
+        assertFalse("seat" in written[1].jsonObject)
+    }
+
+    @Test
+    fun `a seat field of the wrong type costs only itself`() = runBlocking {
+        val store = TimelineStore(
+            tempFile(
+                """{"gigs":{"g1":{"id":"g1","date":"14-09-2026","artist":"Paper Cranes","venue":"","createdAt":1}},""" +
+                    """"gigAttendance":{"g1":{"admissions":[{"payload":"U1lOVEg=","symbology":"qr","section":7,"row":"5","seat":"12"}]}}}""",
+            ),
+        )
+
+        val loaded = store.load().gigAttendance["g1"]?.admissions?.single()
+
+        assertEquals(TicketSeat(null, "5", "12"), loaded?.seatOrNull)
+    }
+
+    @Test
+    fun `the same ticket again, now with its seat read, gives the stored Admission that seat`() {
+        val stored = listOf(admission("SYNTHETIC-1"))
+        val again = listOf(admission("SYNTHETIC-1").copy(row = "F", seat = "12"))
+
+        assertEquals(again, mergedAdmissions(stored, again))
+        assertEquals(again, mergedAdmissions(again, stored))
+    }
+
+    @Test
+    fun `half a seat is no seat`() {
+        assertEquals(null, StoredAdmission("U1lOVEg=", "qr", row = "5").seatOrNull)
+        assertEquals(null, StoredAdmission("U1lOVEg=", "qr", section = "B", seat = "12").seatOrNull)
+        assertEquals("Section B · Row 5 · Seat 12", TicketSeat("B", "5", "12").label)
+        assertEquals("Row F · Seat 12", TicketSeat(null, "F", "12").label)
     }
 }

@@ -151,19 +151,30 @@ struct StoredAdmission: Codable, Equatable {
     /// path, and local to the phone that imported it — a handover carries the name and
     /// not the file, and the Room says so as it did before #568.
     var original: String? = nil
+    /// Where this **Admission**'s holder sits (`TicketSeat`), as three plain fields so one
+    /// of the wrong type costs only itself: `section` when the ticket names one, and
+    /// `row` and `seat` together or not at all (`seatOrNil`). Left out when nil, as
+    /// Android leaves them, so a record with no seat is written as before.
+    var section: String? = nil
+    var row: String? = nil
+    var seat: String? = nil
 
     init(payload: String, symbology: String, page: Int = 0, corroborated: Bool = false,
-         original: String? = nil) {
+         original: String? = nil, section: String? = nil, row: String? = nil, seat: String? = nil) {
         self.payload = payload
         self.symbology = symbology
         self.page = page
         self.corroborated = corroborated
         self.original = original
+        self.section = section
+        self.row = row
+        self.seat = seat
     }
 
     init(_ admission: Admission) {
         self.init(payload: admission.payload.base64EncodedString(), symbology: admission.symbology,
-                  page: admission.page, corroborated: admission.corroborated, original: admission.original)
+                  page: admission.page, corroborated: admission.corroborated, original: admission.original,
+                  section: admission.seat?.section, row: admission.seat?.row, seat: admission.seat?.seat)
     }
 
     init(from decoder: Decoder) throws {
@@ -173,6 +184,15 @@ struct StoredAdmission: Codable, Equatable {
         page = (try? c.decodeIfPresent(Int.self, forKey: .page)) ?? nil ?? 0
         corroborated = (try? c.decodeIfPresent(Bool.self, forKey: .corroborated)) ?? nil ?? false
         original = (try? c.decodeIfPresent(String.self, forKey: .original)) ?? nil
+        section = (try? c.decodeIfPresent(String.self, forKey: .section)) ?? nil
+        row = (try? c.decodeIfPresent(String.self, forKey: .row)) ?? nil
+        seat = (try? c.decodeIfPresent(String.self, forKey: .seat)) ?? nil
+    }
+
+    /// The seat, where a row and a seat are both stored: half a seat is no seat to find.
+    var seatOrNil: TicketSeat? {
+        guard let row = row?.nonBlank, let seat = seat?.nonBlank else { return nil }
+        return TicketSeat(section: section?.nonBlank, row: row, seat: seat)
     }
 
     /// The payload's bytes, or nil where what is stored is not base64. A payload that
@@ -201,11 +221,21 @@ func mergedAdmissions(_ kept: [StoredAdmission], _ added: [StoredAdmission]) -> 
     for admission in added {
         if seen.insert(admission.payloadKey).inserted {
             out.append(admission)
-        } else if let original = admission.original,
-                  let i = out.firstIndex(where: { $0.payloadKey == admission.payloadKey && $0.original == nil }) {
-            // The same ticket again, now with its file kept (#568): one stored before
-            // it, or by a phone that had no file, takes it rather than stay unshowable.
-            out[i].original = original
+        } else {
+            if let original = admission.original,
+               let i = out.firstIndex(where: { $0.payloadKey == admission.payloadKey && $0.original == nil }) {
+                // The same ticket again, now with its file kept (#568): one stored before
+                // it, or by a phone that had no file, takes it rather than stay unshowable.
+                out[i].original = original
+            }
+            if let seat = admission.seatOrNil,
+               let i = out.firstIndex(where: { $0.payloadKey == admission.payloadKey && $0.seatOrNil == nil }) {
+                // The same ticket again, now with its seat read: one stored before seats
+                // were read takes it.
+                out[i].section = seat.section
+                out[i].row = seat.row
+                out[i].seat = seat.seat
+            }
         }
     }
     return out
@@ -213,6 +243,11 @@ func mergedAdmissions(_ kept: [StoredAdmission], _ added: [StoredAdmission]) -> 
 
 private extension StoredAdmission {
     var payloadKey: Data { payloadBytes ?? Data(payload.utf8) }
+}
+
+private extension String {
+    /// Nil for an empty or all-blank string, as Kotlin's `takeIf { it.isNotBlank() }`.
+    var nonBlank: String? { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self }
 }
 
 /// One local **Gig**'s lookups on setlist.fm (#531), kept so that a restart does not turn

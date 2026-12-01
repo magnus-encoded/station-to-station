@@ -1,0 +1,92 @@
+{
+  "about": "SYNTHETIC, the shape of the probe's Billettservice ticket (three pages, one QR each) with a seat table on each page: a header of seat words with the values on the line under it. Three distinct seats for three Admissions, paired in page order. 'Inngang 2' between the pages is not a seat line, so each page's table is a run of its own.",
+  "readings": [
+    {
+      "origin": "textLayer",
+      "lines": [
+        "SKAMBANKT",
+        "PARKTEATRET SCENE",
+        "14.02.2027",
+        "SEKSJON RAD SETE",
+        "B 5 12",
+        "Inngang 2",
+        "SKAMBANKT",
+        "PARKTEATRET SCENE",
+        "14.02.2027",
+        "SEKSJON RAD SETE",
+        "B 5 13",
+        "Inngang 2",
+        "SKAMBANKT",
+        "PARKTEATRET SCENE",
+        "14.02.2027",
+        "SEKSJON RAD SETE",
+        "B 5 14",
+        "Inngang 2"
+      ]
+    }
+  ],
+  "barcodes": [
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-TABLE-1",
+      "page": 0
+    },
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-TABLE-2",
+      "page": 1
+    },
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-TABLE-3",
+      "page": 2
+    }
+  ],
+  "expected": {
+    "artist": {
+      "value": "SKAMBANKT",
+      "support": "textLayer"
+    },
+    "venue": {
+      "value": "PARKTEATRET SCENE",
+      "support": "textLayer"
+    },
+    "date": {
+      "value": "14-02-2027",
+      "support": "textLayer"
+    },
+    "admissions": [
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-TABLE-1",
+        "corroborated": false,
+        "seat": {
+          "section": "B",
+          "row": "5",
+          "seat": "12"
+        }
+      },
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-TABLE-2",
+        "corroborated": false,
+        "seat": {
+          "section": "B",
+          "row": "5",
+          "seat": "13"
+        }
+      },
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-TABLE-3",
+        "corroborated": false,
+        "seat": {
+          "section": "B",
+          "row": "5",
+          "seat": "14"
+        }
+      }
+    ],
+    "skipsPrompt": true
+  }
+}

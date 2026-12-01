@@ -123,6 +123,9 @@ enum class TicketSupport {
  * [original] names the ticket file kept for it (#568, [TicketOriginals]): set at import
  * on an Admission that did not redraw, and shown at the door in its place. Null for one
  * that redraws, and for any path with no file to keep (a link).
+ *
+ * [seat] is where this Admission's holder sits, as the ticket prints it: set by the parse
+ * only where it can say which seat goes with which Admission ([seatedAdmissions]).
  */
 class Admission(
     val payload: ByteArray,
@@ -131,10 +134,13 @@ class Admission(
     val corroborated: Boolean = false,
     val redrawable: Boolean? = null,
     val original: String? = null,
+    val seat: TicketSeat? = null,
 ) {
-    fun withRedrawable(redrawable: Boolean?) = Admission(payload, symbology, page, corroborated, redrawable, original)
+    fun withRedrawable(redrawable: Boolean?) = Admission(payload, symbology, page, corroborated, redrawable, original, seat)
 
-    fun withOriginal(original: String?) = Admission(payload, symbology, page, corroborated, redrawable, original)
+    fun withOriginal(original: String?) = Admission(payload, symbology, page, corroborated, redrawable, original, seat)
+
+    fun withSeat(seat: TicketSeat?) = Admission(payload, symbology, page, corroborated, redrawable, original, seat)
 
     override fun equals(other: Any?): Boolean =
         other is Admission &&
@@ -143,14 +149,27 @@ class Admission(
             page == other.page &&
             corroborated == other.corroborated &&
             redrawable == other.redrawable &&
-            original == other.original
+            original == other.original &&
+            seat == other.seat
 
     override fun hashCode(): Int =
-        listOf(payload.contentHashCode(), symbology, page, corroborated, redrawable, original).hashCode()
+        listOf(payload.contentHashCode(), symbology, page, corroborated, redrawable, original, seat).hashCode()
 
     override fun toString(): String =
         "Admission(symbology=$symbology, page=$page, corroborated=$corroborated, redrawable=$redrawable, original=$original, " +
-            "payload=${payload.size} bytes)"
+            "seat=$seat, payload=${payload.size} bytes)"
+}
+
+/**
+ * Where one **Admission**'s holder sits, as the ticket prints it: `Seksjon A · Rad 12 ·
+ * Sete 14`. [row] and [seat] are always there, since a numbered seat always has both;
+ * [section] only when the ticket names one. Each is the ticket's own spelling, never
+ * reformatted. A standing ticket has none. The Swift twin is `TicketSeat`.
+ */
+data class TicketSeat(val section: String?, val row: String, val seat: String) {
+    /** `Section A · Row 12 · Seat 14`, the section left out when there is none: how the Room shows it. */
+    val label: String
+        get() = listOfNotNull(section?.let { "Section $it" }, "Row $row", "Seat $seat").joinToString(" · ")
 }
 
 /**
@@ -303,8 +322,12 @@ fun parseTicketFields(evidence: TicketEvidence): ParsedTicket {
         }
     }
 
+    // The text layer's seats where it has any: it is the ticket's own text, and OCR
+    // reads a small row number as readily wrong as right.
+    val seats = text?.let { seats(it.lines) }.orEmpty().ifEmpty { ocr?.let { seats(it.lines) }.orEmpty() }
+
     return ParsedTicket(
-        admissions = admissions(evidence),
+        admissions = seatedAdmissions(admissions(evidence), seats),
         artist = artist?.first,
         venue = venue?.first,
         date = date?.first?.let(::fmDate),
@@ -373,6 +396,15 @@ private fun admissions(evidence: TicketEvidence): List<Admission> {
             )
         }
 }
+
+/**
+ * Each Admission with its seat, where the ticket says which is which: as many distinct
+ * seats as Admissions, paired in order — page order for the Admissions, reading order for
+ * the seats, which for a ticket of one page per person is the same order. Any other
+ * count leaves every seat off: a seat the app cannot pin to one barcode is not guessed.
+ */
+private fun seatedAdmissions(admissions: List<Admission>, seats: List<TicketSeat>): List<Admission> =
+    if (seats.size == admissions.size) admissions.zip(seats) { a, s -> a.withSeat(s) } else admissions
 
 /**
  * Space, tab, newline, carriage return and `*` (a Code 39-style printed delimiter,
@@ -630,6 +662,7 @@ private fun isUsableName(text: String): Boolean =
  *   ("DEL EN OPPLEVELSE!") — never the name itself.
  * - **A `/`.** A seating category or a combined entrance ("STÅPLASS/STANDING").
  * - **A caps banner about the ticket itself.** See [isTicketBanner].
+ * - **A seat line.** `Seksjon: Parkett` says where someone sits. See [isSeatLine].
  *
  * This used to guard only the caps lines here. #526 applies it to every guessed line,
  * the ones around the date included — the old neighbour check (non-blank, no trailing
@@ -640,6 +673,7 @@ private fun isGuessable(line: String): Boolean {
     if (line.codePoints().anyMatch { Character.isDigit(it) }) return false
     if (line.contains('/')) return false
     if (line.lastOrNull()?.let { it in ":!?" } == true) return false
+    if (isSeatLine(line)) return false
     return !isTicketBanner(line)
 }
 
@@ -709,6 +743,159 @@ private fun letterCount(text: String): Int = text.codePoints().filter(::isLetter
  */
 private fun folded(text: String): String = buildString {
     text.lowercase(Locale.ROOT).codePoints().filter(::isAlphanumericScalar).forEach { appendCodePoint(it) }
+}
+
+// --- The seat ---
+
+private enum class SeatField { SECTION, ROW, SEAT }
+
+/**
+ * The words a ticket prints before a seat's parts, in English, Norwegian, Swedish and
+ * German: the ticket's own vocabulary, as [TICKET_WORDS] is, and not a list of vendors.
+ * Matched as a whole word, lowercased, so `STÅPLASS` (standing) is not `plass`.
+ */
+private val SEAT_LABELS: Map<String, SeatField> = mapOf(
+    "section" to SeatField.SECTION,
+    "seksjon" to SeatField.SECTION,
+    "sektion" to SeatField.SECTION,
+    "sektor" to SeatField.SECTION,
+    "sector" to SeatField.SECTION,
+    "block" to SeatField.SECTION,
+    "blokk" to SeatField.SECTION,
+    "tribune" to SeatField.SECTION,
+    "tribun" to SeatField.SECTION,
+    "row" to SeatField.ROW,
+    "rad" to SeatField.ROW,
+    "rekke" to SeatField.ROW,
+    "reihe" to SeatField.ROW,
+    "seat" to SeatField.SEAT,
+    "sete" to SeatField.SEAT,
+    "plass" to SeatField.SEAT,
+    "plats" to SeatField.SEAT,
+    "platz" to SeatField.SEAT,
+    "sitzplatz" to SeatField.SEAT,
+)
+
+/**
+ * A line's words for the seat rules: a colon is a space (`Rad:12` is `Rad 12`), and each
+ * word is tidied of the punctuation around it (`12,`).
+ */
+private fun seatTokens(line: String): List<String> =
+    line.replace(':', ' ').split(' ').map(::tidied).filter { it.isNotEmpty() }
+
+private fun seatLabel(token: String): SeatField? = SEAT_LABELS[token.lowercase(Locale.ROOT)]
+
+/**
+ * Whether [value] can be [field]'s. A row or a seat is one short code — letters and
+ * digits only, at most 4 of them, and a digit unless it is at most 2 letters (`12`,
+ * `F`, `AA`, `112B`). A section is up to 3 words and 24 characters with a letter or a
+ * digit in it (`A`, `Parkett venstre`). Anything longer is prose that happens to hold a
+ * seat word (`Velg din plass i salen`).
+ */
+private fun isSeatValue(field: SeatField, words: List<String>): Boolean {
+    if (words.isEmpty()) return false
+    if (field == SeatField.SECTION) {
+        val value = words.joinToString(" ")
+        return words.size <= 3 && value.codePointCount(0, value.length) <= 24 &&
+            value.codePoints().anyMatch(::isAlphanumericScalar)
+    }
+    if (words.size != 1) return false
+    val value = words[0]
+    val length = value.codePointCount(0, value.length)
+    if (length > 4 || !value.codePoints().allMatch(::isAlphanumericScalar)) return false
+    return length <= 2 || value.codePoints().anyMatch { Character.isDigit(it) }
+}
+
+/**
+ * The seat parts one line names: each seat word with the words after it, up to the next
+ * seat word, where they read as its value ([isSeatValue]). `Seksjon A Rad 12 Sete 14`
+ * names all three; `Rad: 12` names a row. Words before the first seat word are passed
+ * over (`Inngang 2 Rad 12`).
+ */
+private fun readSeatFields(line: String): List<Pair<SeatField, String>> {
+    val tokens = seatTokens(line)
+    val fields = mutableListOf<Pair<SeatField, String>>()
+    var i = 0
+    while (i < tokens.size) {
+        val field = seatLabel(tokens[i])
+        if (field == null) {
+            i++
+            continue
+        }
+        var end = i + 1
+        while (end < tokens.size && seatLabel(tokens[end]) == null) end++
+        val words = tokens.subList(i + 1, end)
+        if (isSeatValue(field, words)) fields += field to words.joinToString(" ")
+        i = end
+    }
+    return fields
+}
+
+/** A line of nothing but seat words, `SEKSJON RAD SETE` or `Rad:`: the head of a table whose values are on the next line. */
+private fun isSeatHeader(line: String): Boolean {
+    val tokens = seatTokens(line)
+    return tokens.isNotEmpty() && tokens.all { seatLabel(it) != null }
+}
+
+/**
+ * A header ([isSeatHeader]) and the line under it, read as a table: as many words on
+ * [next] as the header has, none of them a seat word, each the value of the word above
+ * it. Null where they do not line up.
+ */
+private fun readSeatTable(header: String, next: String?): List<Pair<SeatField, String>>? {
+    if (next == null) return null
+    val labels = seatTokens(header).map { seatLabel(it) ?: return null }
+    val values = seatTokens(next)
+    if (values.size != labels.size || values.any { seatLabel(it) != null }) return null
+    if (labels.zip(values).any { (field, value) -> !isSeatValue(field, listOf(value)) }) return null
+    return labels.zip(values)
+}
+
+/** A line that says where someone sits, so it is never guessed as a name (`Seksjon: Parkett`). */
+private fun isSeatLine(line: String): Boolean = readSeatFields(line).isNotEmpty() || isSeatHeader(line)
+
+/**
+ * Every seat one reading prints, in reading order, once each (`fixtures/ticket/README.md`,
+ * "The seat"; the Swift twin is line for line).
+ *
+ * A seat is read from **one run of consecutive seat lines** — a line naming seat parts,
+ * or a header and the values under it — and has a row and a seat; a section is kept
+ * when the run names one. A part named a second time in a run starts the next seat, so
+ * three pages' `Seksjon A / Rad 5 / Sete 12` each read as their own. Any other line ends
+ * the run, so a lone `OLAF RYES PLASS 11` (an address) is a seat with no row, and none.
+ */
+private fun seats(lines: List<String>): List<TicketSeat> {
+    val found = mutableListOf<TicketSeat>()
+    val run = mutableMapOf<SeatField, String>()
+    fun close() {
+        val row = run[SeatField.ROW]
+        val seat = run[SeatField.SEAT]
+        if (row != null && seat != null) {
+            val read = TicketSeat(run[SeatField.SECTION], row, seat)
+            if (read !in found) found += read
+        }
+        run.clear()
+    }
+    var i = 0
+    while (i < lines.size) {
+        var fields = readSeatFields(lines[i])
+        var used = 1
+        if (fields.isEmpty() && isSeatHeader(lines[i])) {
+            val table = readSeatTable(lines[i], lines.getOrNull(i + 1))
+            if (table != null) {
+                fields = table
+                used = 2
+            }
+        }
+        if (fields.isEmpty()) close()
+        for ((field, value) in fields) {
+            if (field in run) close()
+            run[field] = value
+        }
+        i += used
+    }
+    close()
+    return found
 }
 
 // --- The date ---
