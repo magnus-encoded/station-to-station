@@ -689,6 +689,41 @@ final class TimelineStoreTests: XCTestCase {
         XCTAssertEqual([nil], theirs.withoutOriginals().admissions.map(\.original))
     }
 
+    /// The same ticket again, now with its seat read, gives the stored Admission that seat.
+    func testTheSameTicketAgainWithItsSeatGivesTheStoredAdmissionThatSeat() {
+        let stored = [StoredAdmission(payload: "U1lOVEg=", symbology: "qr")]
+        let again = [StoredAdmission(payload: "U1lOVEg=", symbology: "qr", row: "F", seat: "12")]
+
+        XCTAssertEqual(again, mergedAdmissions(stored, again))
+        XCTAssertEqual(again, mergedAdmissions(again, stored))
+    }
+
+    func testAnAdmissionsSeatRoundTripsAndOneWithNoneIsWrittenAsBefore() throws {
+        let seated = StoredAdmission(payload: "U1lOVEg=", symbology: "qr", section: "B", row: "5", seat: "12")
+        let standing = StoredAdmission(payload: "U1lOVEg=", symbology: "qr")
+
+        XCTAssertEqual(seated, try JSONDecoder().decode(StoredAdmission.self, from: JSONEncoder().encode(seated)))
+        XCTAssertEqual(TicketSeat(section: "B", row: "5", seat: "12"), seated.seatOrNil)
+        let json = String(decoding: try JSONEncoder().encode(standing), as: UTF8.self)
+        XCTAssertFalse(json.contains("\"row\""))
+        XCTAssertFalse(json.contains("\"seat\""))
+    }
+
+    /// Field for field with Android's `a seat field of the wrong type costs only itself`.
+    func testASeatFieldOfTheWrongTypeCostsOnlyItself() throws {
+        let json = #"{"payload":"U1lOVEg=","symbology":"qr","section":7,"row":"5","seat":"12"}"#
+        let loaded = try JSONDecoder().decode(StoredAdmission.self, from: Data(json.utf8))
+
+        XCTAssertEqual(TicketSeat(section: nil, row: "5", seat: "12"), loaded.seatOrNil)
+    }
+
+    func testHalfASeatIsNoSeat() {
+        XCTAssertNil(StoredAdmission(payload: "U1lOVEg=", symbology: "qr", row: "5").seatOrNil)
+        XCTAssertNil(StoredAdmission(payload: "U1lOVEg=", symbology: "qr", section: "B", seat: "12").seatOrNil)
+        XCTAssertEqual("Section B · Row 5 · Seat 12", TicketSeat(section: "B", row: "5", seat: "12").label)
+        XCTAssertEqual("Row F · Seat 12", TicketSeat(section: nil, row: "F", seat: "12").label)
+    }
+
     func testAnAdmissionsOriginalRoundTrips() throws {
         let kept = StoredAdmission(payload: "U1lOVEg=", symbology: "maxicode", page: 1, original: "kept.pdf")
 

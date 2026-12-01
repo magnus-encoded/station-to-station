@@ -3,6 +3,7 @@ package io.github.magnusencoded.stationtostation
 import io.github.magnusencoded.stationtostation.data.TicketBarcode
 import io.github.magnusencoded.stationtostation.data.TicketEvidence
 import io.github.magnusencoded.stationtostation.data.TicketReading
+import io.github.magnusencoded.stationtostation.data.TicketSeat
 import io.github.magnusencoded.stationtostation.data.TicketSupport
 import io.github.magnusencoded.stationtostation.data.parseTicketFields
 import kotlinx.serialization.json.Json
@@ -125,16 +126,26 @@ class TicketFixturesTest {
             )
         }
 
-        // Every Admission, in order: symbology, payload as text, corroboration (#441).
+        // Every Admission, in order: symbology, payload as text, corroboration (#441),
+        // and its seat, which an entry with no `seat` key says it has none of.
         val wantAdmissions = want.getValue("admissions").jsonArray.map { a ->
             val o = a.jsonObject
-            Triple(
+            ExpectedAdmission(
                 o.getValue("symbology").jsonPrimitive.content,
                 o.getValue("payload").jsonPrimitive.content,
                 o.getValue("corroborated").jsonPrimitive.boolean,
+                o["seat"]?.takeIf { it !is JsonNull }?.jsonObject?.let { seat ->
+                    TicketSeat(
+                        section = seat["section"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
+                        row = seat.getValue("row").jsonPrimitive.content,
+                        seat = seat.getValue("seat").jsonPrimitive.content,
+                    )
+                },
             )
         }
-        val admissions = found.admissions.map { Triple(it.symbology, it.payload.toString(Charsets.UTF_8), it.corroborated) }
+        val admissions = found.admissions.map {
+            ExpectedAdmission(it.symbology, it.payload.toString(Charsets.UTF_8), it.corroborated, it.seat)
+        }
         if (admissions != wantAdmissions) failures += "$name: admissions are $admissions, expected $wantAdmissions"
 
         val skips = want.getValue("skipsPrompt")
@@ -151,12 +162,19 @@ class TicketFixturesTest {
         return failures
     }
 
+    private data class ExpectedAdmission(
+        val symbology: String,
+        val payload: String,
+        val corroborated: Boolean,
+        val seat: TicketSeat?,
+    )
+
     private fun JsonElement.isUnchecked() = this is JsonPrimitive && isString && content == "unchecked"
 
     private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
 
     private companion object {
         /** README: fail below this, and raise it with the corpus. */
-        const val FLOOR = 29
+        const val FLOOR = 34
     }
 }

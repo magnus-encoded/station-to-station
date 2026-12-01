@@ -50,6 +50,11 @@ func cannotShowLine(symbology: String, page: AdmissionPage? = nil) -> String {
         + "Bring the original PDF to the door."
 }
 
+/// The prompt's line for an Admission's seat: `Barcode 2 of 3: Section B · Row 5 · Seat 13`.
+func seatLine(_ seat: TicketSeat, page: AdmissionPage? = nil) -> String {
+    (page?.label.map { "Barcode \($0): " } ?? "Seat: ") + seat.label
+}
+
 /// The prompt's line for an Admission that will be shown from its kept original (#568).
 func keptOriginalLine(symbology: String, page: AdmissionPage? = nil) -> String {
     let which = page?.label.map { "Barcode \($0)" } ?? "This ticket's barcode"
@@ -116,6 +121,14 @@ struct TicketAtTheDoor: View {
                 .background(GeometryReader { proxy in
                     Color.clear.preference(key: DoorWidthKey.self, value: proxy.size.width)
                 })
+                // Where this Admission's holder sits, under its own barcode: the next
+                // thing asked after the scan. Only an Admission the parse could pair
+                // with a seat has one.
+                if let seat = admission.seatOrNil {
+                    Text(seat.label)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.primary)
+                }
                 if let label = page.label {
                     HStack(spacing: 18) {
                         Button("‹ previous") { index = page.previous().index }
@@ -197,6 +210,14 @@ struct ConfirmAdmissions: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                     }
+                }
+            }
+            // The seats the parse paired with a barcode, so the person sees them before Save.
+            ForEach(admissions.indices.filter { admissions[$0].seat != nil }, id: \.self) { i in
+                if let seat = admissions[i].seat {
+                    Text(seatLine(seat, page: AdmissionPage(index: i, count: admissions.count)))
+                        .font(.footnote)
+                        .foregroundStyle(.primary)
                 }
             }
             ForEach(admissions.indices.filter { i in !drawn.contains { $0.id == i } }, id: \.self) { i in

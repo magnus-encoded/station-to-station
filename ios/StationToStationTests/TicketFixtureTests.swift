@@ -39,12 +39,16 @@ final class TicketFixtureTests: XCTestCase {
             /// Zero-based; 0 when the case leaves it out.
             var page: Int?
         }
-        /// One expected **Admission** (#441): the payload as text.
+        /// One expected **Admission** (#441): the payload as text, and its seat, which an
+        /// entry with no `seat` key says it has none of.
         struct Admission: Decodable, Equatable, CustomStringConvertible {
             var symbology: String
             var payload: String
             var corroborated: Bool
-            var description: String { "\(symbology):\(payload)\(corroborated ? " (corroborated)" : "")" }
+            var seat: TicketSeat?
+            var description: String {
+                "\(symbology):\(payload)\(corroborated ? " (corroborated)" : "")\(seat.map { " [\($0.label)]" } ?? "")"
+            }
         }
         struct Field: Decodable, Equatable {
             var value: String
@@ -84,7 +88,7 @@ final class TicketFixtureTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        XCTAssertGreaterThanOrEqual(files.count, 29, "fixtures/ticket lost cases")
+        XCTAssertGreaterThanOrEqual(files.count, 34, "fixtures/ticket lost cases")
 
         var ran = 0
         for file in files {
@@ -144,7 +148,7 @@ final class TicketFixtureTests: XCTestCase {
 
         XCTAssertEqual(want.admissions, found.admissions.map {
             Case.Admission(symbology: $0.symbology, payload: String(decoding: $0.payload, as: UTF8.self),
-                           corroborated: $0.corroborated)
+                           corroborated: $0.corroborated, seat: $0.seat)
         }, "\(name): admissions")
 
         if case .value(let skips) = want.skipsPrompt {

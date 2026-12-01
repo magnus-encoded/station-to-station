@@ -1,0 +1,57 @@
+{
+  "about": "SYNTHETIC, written to pin two seat rules: all three parts on one line ('Section 101 Row F Seat 12', words before the first seat word passed over), and the text layer's seat over OCR's when they differ (OCR misread the seat as 17).",
+  "readings": [
+    {
+      "origin": "textLayer",
+      "lines": [
+        "MORK WATER",
+        "ROCKEFELLER",
+        "28.09.2026",
+        "Entrance B Section 101 Row F Seat 12"
+      ]
+    },
+    {
+      "origin": "ocr",
+      "lines": [
+        "MORK WATER",
+        "ROCKEFELLER",
+        "28.09.2026",
+        "Entrance B Section 101 Row F Seat 17"
+      ]
+    }
+  ],
+  "barcodes": [
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-ONE-LINE",
+      "page": 0
+    }
+  ],
+  "expected": {
+    "artist": {
+      "value": "MORK WATER",
+      "support": "both"
+    },
+    "venue": {
+      "value": "ROCKEFELLER",
+      "support": "both"
+    },
+    "date": {
+      "value": "28-09-2026",
+      "support": "both"
+    },
+    "admissions": [
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-ONE-LINE",
+        "corroborated": false,
+        "seat": {
+          "section": "101",
+          "row": "F",
+          "seat": "12"
+        }
+      }
+    ],
+    "skipsPrompt": true
+  }
+}

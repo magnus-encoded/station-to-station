@@ -1,0 +1,45 @@
+{
+  "about": "SYNTHETIC, written to pin what is not a seat: an address with a seat word in it ('OLAF RYES PLASS 11' names a seat and no row, so no seat), a standing ticket ('STÅPLASS/STANDING' is one word, not 'plass'), and prose holding a seat word ('Velg din plass i salen', more than one word after it).",
+  "readings": [
+    {
+      "origin": "textLayer",
+      "lines": [
+        "SKAMBANKT",
+        "PARKTEATRET SCENE",
+        "14.02.2027",
+        "STÅPLASS/STANDING",
+        "OLAF RYES PLASS 11",
+        "Velg din plass i salen"
+      ]
+    }
+  ],
+  "barcodes": [
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-NONE",
+      "page": 0
+    }
+  ],
+  "expected": {
+    "artist": {
+      "value": "SKAMBANKT",
+      "support": "textLayer"
+    },
+    "venue": {
+      "value": "PARKTEATRET SCENE",
+      "support": "textLayer"
+    },
+    "date": {
+      "value": "14-02-2027",
+      "support": "textLayer"
+    },
+    "admissions": [
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-NONE",
+        "corroborated": false
+      }
+    ],
+    "skipsPrompt": true
+  }
+}

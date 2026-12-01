@@ -2,7 +2,8 @@
 
 A **Ticket** is read twice (#526): once from the PDF's own text layer and once by OCR.
 `parseTicketFields` compares the two readings and picks the artist, the venue and the
-date, and reconciles the barcodes into **Admissions** (#441). It exists twice, in Swift and in Kotlin, and these are the cases both copies must
+date, reconciles the barcodes into **Admissions** (#441), and gives each **Admission** its
+seat where the ticket says which is which. It exists twice, in Swift and in Kotlin, and these are the cases both copies must
 agree on. Neither platform owns them. This file is the contract: the schema, what each
 platform's test does with it, and the rules the cases pin.
 
@@ -19,7 +20,8 @@ One file per case:
     "artist": { "value": "…", "support": "both" },
     "venue": "unchecked",
     "date": { "value": "dd-MM-yyyy", "support": "ocr" },
-    "admissions": [{ "symbology": "qr", "payload": "SYNTHETIC-…", "corroborated": false }],
+    "admissions": [{ "symbology": "qr", "payload": "SYNTHETIC-…", "corroborated": false,
+                     "seat": { "section": "B", "row": "5", "seat": "12" } }],
     "skipsPrompt": true
   },
   "knownFailure": { "artist": "why no rule gets this right yet" }
@@ -42,8 +44,11 @@ One file per case:
     `date` is `dd-MM-yyyy`. `support` is `both` when both readings produced the value,
     otherwise the one origin that did (`textLayer` or `ocr`).
   - `admissions`: every **Admission** the result carries, in order, each as
-    `{symbology, payload, corroborated}` (payload as text). `[]` when there are none.
-    Never `"unchecked"`: nothing about it depends on a redacted line.
+    `{symbology, payload, corroborated, seat}` (payload as text). `[]` when there are
+    none. Never `"unchecked"`: nothing about it depends on a redacted line. `seat` is
+    `{section, row, seat}`, `section` `null` when the ticket names none; an entry
+    without a `seat` key (or with `null`) expects no seat, which is every case written
+    before seats were read.
   - `skipsPrompt`: whether a complete read may be added without asking, or
     `"unchecked"`.
 - **`knownFailure`** (optional): a map from a field name (`artist`, `venue`, `date` or
@@ -63,8 +68,8 @@ One file per case:
   platform without strict xfail asserts that the field is *not* the expected value.
   Every other field of the case is asserted as usual.
 - `admissions` is asserted in full: the same count, and each entry's symbology,
-  payload and corroboration, in order.
-- Read every `*.json` in the folder, fail if there are fewer than 29 (raise the floor
+  payload, corroboration and seat, in order.
+- Read every `*.json` in the folder, fail if there are fewer than 34 (raise the floor
   with the corpus), and print how many ran.
 
 ## Lines
@@ -112,6 +117,7 @@ and digits. `Rockefeller,Oslo` and `Rockefeller, Oslo` fold to the same key.
    - doesn't end in `:`, `!` or `?` (a heading, or an ad's tagline)
    - is not a **ticket banner**: a caps line whose folded text contains `ticket`,
      `billett` or `biljett` (`TICKETLINE`, `BILLETTSERVICE`, `E-TICKET`). See below.
+   - is not a **seat line** (`Seksjon: Parkett venstre`, `SEKSJON RAD SETE`). See *The seat*.
 
    A **caps line** is a guessable line where at least 4 in 5 letters are uppercase.
    - **Around the date:** when the reading has no caps line, and there is a guessable
@@ -192,6 +198,45 @@ routing will not act without the person on a ticket with one that did not read b
 That check is not in this corpus, because what can be redrawn differs by platform
 (CoreImage has no Data Matrix generator); `skipsPrompt` stays a property of the read.
 
+### The seat
+
+Each reading's seats are read from its tidied lines, then given to the **Admissions**:
+
+1. **Words.** A line's words are its text with each `:` made a space, split on spaces,
+   each tidied as a line is, empty ones dropped. A **seat word** is one of these, matched
+   whole and lowercased:
+   - section: `section`, `seksjon`, `sektion`, `sektor`, `sector`, `block`, `blokk`,
+     `tribune`, `tribun`
+   - row: `row`, `rad`, `rekke`, `reihe`
+   - seat: `seat`, `sete`, `plass`, `plats`, `platz`, `sitzplatz`
+
+   `STÅPLASS/STANDING` is one word and not a seat word.
+2. **A line's parts.** Each seat word takes the words after it, up to the next seat
+   word, as its value, where they read as one; words before the first seat word are
+   passed over (`Entrance B Section 101 Row F Seat 12`). A row or a seat is exactly one
+   word of at most 4 letters and digits (Unicode alphanumerics, counted in scalars) with
+   a digit in it, or of at most 2 letters (`12`, `F`, `AA`, `112B`). A section is 1 to
+   3 words, at most 24 scalars, with a letter or digit in it (`Parkett venstre`). So
+   `Velg din plass i salen` names nothing.
+3. **A table.** A line of nothing but seat words (`SEKSJON RAD SETE`, or `Rad:` alone)
+   with, on the next line, as many words, none a seat word, each a valid value for the
+   word above it, names those parts and uses both lines.
+4. **Runs.** A **seat line** is a line that names a part, or a table's header. A seat is
+   read from one run of consecutive lines that name parts. Within a run, a part named a
+   second time starts the next seat. Any line that names nothing ends the run. A seat
+   is kept when it has a row and a seat, with its section if the run named one, and
+   once: the same seat again is not a second seat. So `OLAF RYES PLASS 11` on its own is
+   a seat with no row, and no seat.
+5. **Two readings.** The text layer's seats, when it has any; otherwise OCR's. OCR reads
+   a small row number as readily wrong as right, and the text layer is the ticket's own.
+6. **Which Admission.** When there are as many seats as **Admissions**, they are paired
+   in order: the **Admissions** in page order, the seats in reading order, which for a
+   ticket of one page per person is the same. Any other count gives no **Admission** a
+   seat. A seat the app cannot pin to one barcode is not guessed.
+
+A seat is never part of `isComplete` or `skipsPrompt`: a standing ticket is as complete
+as a seated one.
+
 ### Completeness and the prompt
 
 - `isComplete`: at least one **Admission**, and the artist, venue and date all present.
@@ -214,7 +259,7 @@ case's `about` says which lines are which.
 | `dumdumboys-eventim-ocr-only` | **Real** ML Kit blocks from Android's `TicketParsingTest`. Personal data and the printed barcode number are made up. The artist is the whole event line, and the prompt is shown (see *The artist line*). |
 | `dumdumboys-eventim-text-layer-and-ocr` | **Real** text-layer skeleton of `real-eventim-2` (3 real lines). The purchase-date line, the date, the venue and the address are **reconstructed**. It pins the date rule. The artist is the whole event line, the prompt is shown, and the venue is `unchecked`. |
 | `ocs-*` | **Real** Pixel readings of PDFs the probe generated (Ocean Colour Scene, not valid for admission). `ocs-flattened-ocr-only` is the OCR-only twin of every `ocs-*` case. `ocs-artist-image` finds no artist (see *The artist line*). |
-| `date-rule-*`, `guard-around-the-date`, `admission-rule-*`, `admissions-*` | **Synthetic**, written by hand to pin one rule each. `admissions-three-on-three-pages` and `admissions-code128-pair-printed` take the shapes of the probe's Billettservice and Eventim tickets, with made-up payloads. |
+| `date-rule-*`, `guard-around-the-date`, `admission-rule-*`, `admissions-*`, `seat-rule-*` | **Synthetic**, written by hand to pin one rule each. `admissions-three-on-three-pages` and `admissions-code128-pair-printed` take the shapes of the probe's Billettservice and Eventim tickets, with made-up payloads. |
 
 Replace a reconstructed or redacted reading with a captured one whenever the real PDF
 turns up, and drop `unchecked` and `knownFailure` as the evidence allows. The broader
@@ -241,3 +286,6 @@ Decided 2026-09-27 (#526):
 - **The retail rule and the 2D rule** (*The Admissions*, rule 2) are provisional. A
   real ticket whose Admission is an EAN or a Code 128 beside a QR that isn't would be
   read wrong by them.
+- **The seat words and value shapes** (*The seat*) are synthetic: no real seated ticket
+  is in the corpus yet. The first one that turns up should become a case, and may move
+  the vocabulary or the value limits.

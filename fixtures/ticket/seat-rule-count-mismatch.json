@@ -1,0 +1,53 @@
+{
+  "about": "SYNTHETIC, written to pin that a seat is not guessed onto a barcode: two Admissions and one seat, so neither Admission gets it.",
+  "readings": [
+    {
+      "origin": "textLayer",
+      "lines": [
+        "SKAMBANKT",
+        "PARKTEATRET SCENE",
+        "14.02.2027",
+        "Rad 5 Sete 12"
+      ]
+    }
+  ],
+  "barcodes": [
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-MISMATCH-1",
+      "page": 0
+    },
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-MISMATCH-2",
+      "page": 1
+    }
+  ],
+  "expected": {
+    "artist": {
+      "value": "SKAMBANKT",
+      "support": "textLayer"
+    },
+    "venue": {
+      "value": "PARKTEATRET SCENE",
+      "support": "textLayer"
+    },
+    "date": {
+      "value": "14-02-2027",
+      "support": "textLayer"
+    },
+    "admissions": [
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-MISMATCH-1",
+        "corroborated": false
+      },
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-MISMATCH-2",
+        "corroborated": false
+      }
+    ],
+    "skipsPrompt": true
+  }
+}

@@ -616,6 +616,18 @@ final class TicketParseTests: XCTestCase {
         XCTAssertFalse(json.contains("kept.pdf"))
     }
 
+    /// The seat the parse found crosses the App Group with its Admission: the extension
+    /// reads it, and only the app stores it.
+    func testASeatIsDeposited() throws {
+        var seated = complete
+        seated.admissions = [Admission(payload: Data("CODE".utf8), symbology: "qr",
+                                       seat: TicketSeat(section: "B", row: "5", seat: "12"))]
+
+        let drained = try JSONDecoder().decode(Ticket.self, from: JSONEncoder().encode(seated))
+
+        XCTAssertEqual(TicketSeat(section: "B", row: "5", seat: "12"), drained.admissions.first?.seat)
+    }
+
     /// Nothing checked is nothing known: a ticket straight off the parse never skips
     /// the prompt, whichever path it would take.
     func testAnUncheckedAdmissionCountsAsNotRedrawable() {

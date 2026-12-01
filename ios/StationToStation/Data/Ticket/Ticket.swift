@@ -133,6 +133,10 @@ extension Ticket {
 /// `original` names the ticket file kept for it (#568, `TicketOriginals`): set by the
 /// app at import on an **Admission** that did not redraw, and shown at the door in its
 /// place. Never deposited, for `redrawable`'s reason: the extension cannot know.
+///
+/// `seat` is where this **Admission**'s holder sits, as the ticket prints it: set by the
+/// parse only where it can say which seat goes with which **Admission**
+/// (`seatedAdmissions`). Deposited, since the parse is what found it.
 struct Admission: Codable, Equatable, Sendable {
     var payload: Data
     var symbology: String
@@ -140,8 +144,24 @@ struct Admission: Codable, Equatable, Sendable {
     var corroborated: Bool = false
     var redrawable: Bool? = nil
     var original: String? = nil
+    var seat: TicketSeat? = nil
 
-    private enum CodingKeys: String, CodingKey { case payload, symbology, page, corroborated }
+    private enum CodingKeys: String, CodingKey { case payload, symbology, page, corroborated, seat }
+}
+
+/// Where one **Admission**'s holder sits, as the ticket prints it: `Seksjon A · Rad 12 ·
+/// Sete 14`. `row` and `seat` are always there, since a numbered seat always has both;
+/// `section` only when the ticket names one. Each is the ticket's own spelling, never
+/// reformatted. A standing ticket has none. The Kotlin twin is `TicketSeat`.
+struct TicketSeat: Codable, Equatable, Hashable, Sendable {
+    var section: String?
+    var row: String
+    var seat: String
+
+    /// `Section A · Row 12 · Seat 14`, the section left out when there is none: how the Room shows it.
+    var label: String {
+        [section.map { "Section \($0)" }, "Row \(row)", "Seat \(seat)"].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /// `qr`: the QR's name in `fixtures/ticket/README.md`, and what an old `ticketQr` and a
@@ -252,12 +272,17 @@ func parseTicketFields(_ evidence: TicketEvidence, calendar: Calendar = .current
         .map { TicketReading(origin: $0.origin, lines: $0.lines.map(tidied).filter { !$0.isEmpty }) }
         .filter { !$0.lines.isEmpty }
 
-    var ticket = Ticket()
-    ticket.admissions = admissions(evidence)
-    ticket.readingCount = readings.count
-
     let text = readings.first { $0.origin == .textLayer }
     let ocr = readings.first { $0.origin == .ocr }
+
+    // The text layer's seats where it has any: it is the ticket's own text, and OCR
+    // reads a small row number as readily wrong as right.
+    let textSeats = text.map { seats($0.lines) } ?? []
+    let found = textSeats.isEmpty ? (ocr.map { seats($0.lines) } ?? []) : textSeats
+
+    var ticket = Ticket()
+    ticket.admissions = seatedAdmissions(admissions(evidence), found)
+    ticket.readingCount = readings.count
 
     switch (text, ocr) {
     case (nil, nil):
@@ -351,6 +376,20 @@ private func admissions(_ evidence: TicketEvidence) -> [Admission] {
             return Admission(payload: found.payload, symbology: found.symbology, page: found.page,
                              corroborated: !key.isEmpty && printed.contains { $0.contains(key) })
         }
+}
+
+/// Each **Admission** with its seat, where the ticket says which is which: as many
+/// distinct seats as **Admissions**, paired in order — page order for the **Admissions**,
+/// reading order for the seats, which for a ticket of one page per person is the same
+/// order. Any other count leaves every seat off: a seat the app cannot pin to one barcode
+/// is not guessed.
+private func seatedAdmissions(_ admissions: [Admission], _ seats: [TicketSeat]) -> [Admission] {
+    guard seats.count == admissions.count else { return admissions }
+    return zip(admissions, seats).map { admission, seat in
+        var admission = admission
+        admission.seat = seat
+        return admission
+    }
 }
 
 /// Space, tab, newline, carriage return and `*` (a Code 39-style printed delimiter,
@@ -590,6 +629,7 @@ private func isUsableName(_ text: String) -> Bool {
 ///   ("DEL EN OPPLEVELSE!") — never the name itself.
 /// - **A `/`.** A seating category or a combined entrance ("STÅPLASS/STANDING").
 /// - **A caps banner about the ticket itself.** See `isTicketBanner`.
+/// - **A seat line.** `Seksjon: Parkett` says where someone sits. See `isSeatLine`.
 ///
 /// This used to guard only the caps lines on Android. #526 applies it to every guessed
 /// line, the ones around the date included.
@@ -607,6 +647,7 @@ private func isGuessable(_ line: String) -> Bool {
     if line.unicodeScalars.contains(where: { CharacterSet.decimalDigits.contains($0) }) { return false }
     if line.contains("/") { return false }
     if let last = line.last, ":!?".contains(last) { return false }
+    if isSeatLine(line) { return false }
     return !isTicketBanner(line)
 }
 
@@ -651,6 +692,150 @@ private func folded(_ text: String) -> String {
     key.unicodeScalars.append(
         contentsOf: text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     return key
+}
+
+// MARK: - The seat
+
+private enum SeatField { case section, row, seat }
+
+/// The words a ticket prints before a seat's parts, in English, Norwegian, Swedish and
+/// German: the ticket's own vocabulary, as `ticketWords` is, and not a list of vendors.
+/// Matched as a whole word, lowercased, so `STÅPLASS` (standing) is not `plass`.
+private let seatLabels: [String: SeatField] = [
+    "section": .section,
+    "seksjon": .section,
+    "sektion": .section,
+    "sektor": .section,
+    "sector": .section,
+    "block": .section,
+    "blokk": .section,
+    "tribune": .section,
+    "tribun": .section,
+    "row": .row,
+    "rad": .row,
+    "rekke": .row,
+    "reihe": .row,
+    "seat": .seat,
+    "sete": .seat,
+    "plass": .seat,
+    "plats": .seat,
+    "platz": .seat,
+    "sitzplatz": .seat,
+]
+
+/// A line's words for the seat rules: a colon is a space (`Rad:12` is `Rad 12`), and
+/// each word is tidied of the punctuation around it (`12,`).
+private func seatTokens(_ line: String) -> [String] {
+    line.replacingOccurrences(of: ":", with: " ")
+        .split(separator: " ", omittingEmptySubsequences: false)
+        .map { tidied(String($0)) }
+        .filter { !$0.isEmpty }
+}
+
+private func seatLabel(_ token: String) -> SeatField? { seatLabels[token.lowercased()] }
+
+/// Whether `words` can be `field`'s value. A row or a seat is one short code — letters
+/// and digits only, at most 4 of them, and a digit unless it is at most 2 letters (`12`,
+/// `F`, `AA`, `112B`). A section is up to 3 words and 24 characters with a letter or a
+/// digit in it (`A`, `Parkett venstre`). Anything longer is prose that happens to hold a
+/// seat word (`Velg din plass i salen`).
+private func isSeatValue(_ field: SeatField, _ words: [String]) -> Bool {
+    guard !words.isEmpty else { return false }
+    if field == .section {
+        let value = words.joined(separator: " ")
+        return words.count <= 3 && value.unicodeScalars.count <= 24
+            && value.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
+    }
+    guard words.count == 1 else { return false }
+    let value = words[0]
+    let length = value.unicodeScalars.count
+    guard length <= 4, value.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) })
+    else { return false }
+    return length <= 2 || value.unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) }
+}
+
+/// The seat parts one line names: each seat word with the words after it, up to the
+/// next seat word, where they read as its value (`isSeatValue`). `Seksjon A Rad 12 Sete
+/// 14` names all three; `Rad: 12` names a row. Words before the first seat word are
+/// passed over (`Inngang 2 Rad 12`).
+private func readSeatFields(_ line: String) -> [(SeatField, String)] {
+    let tokens = seatTokens(line)
+    var fields: [(SeatField, String)] = []
+    var i = 0
+    while i < tokens.count {
+        guard let field = seatLabel(tokens[i]) else {
+            i += 1
+            continue
+        }
+        var end = i + 1
+        while end < tokens.count, seatLabel(tokens[end]) == nil { end += 1 }
+        let words = Array(tokens[(i + 1)..<end])
+        if isSeatValue(field, words) { fields.append((field, words.joined(separator: " "))) }
+        i = end
+    }
+    return fields
+}
+
+/// A line of nothing but seat words, `SEKSJON RAD SETE` or `Rad:`: the head of a table
+/// whose values are on the next line.
+private func isSeatHeader(_ line: String) -> Bool {
+    let tokens = seatTokens(line)
+    return !tokens.isEmpty && tokens.allSatisfy { seatLabel($0) != nil }
+}
+
+/// A header (`isSeatHeader`) and the line under it, read as a table: as many words on
+/// `next` as the header has, none of them a seat word, each the value of the word above
+/// it. Nil where they do not line up.
+private func readSeatTable(_ header: String, _ next: String?) -> [(SeatField, String)]? {
+    guard let next else { return nil }
+    let labels = seatTokens(header).compactMap(seatLabel)
+    let values = seatTokens(next)
+    guard labels.count == seatTokens(header).count, values.count == labels.count,
+          !values.contains(where: { seatLabel($0) != nil }) else { return nil }
+    guard zip(labels, values).allSatisfy({ isSeatValue($0, [$1]) }) else { return nil }
+    return Array(zip(labels, values))
+}
+
+/// A line that says where someone sits, so it is never guessed as a name (`Seksjon: Parkett`).
+private func isSeatLine(_ line: String) -> Bool { !readSeatFields(line).isEmpty || isSeatHeader(line) }
+
+/// Every seat one reading prints, in reading order, once each
+/// (`fixtures/ticket/README.md`, "The seat"; the Kotlin twin is line for line).
+///
+/// A seat is read from **one run of consecutive seat lines** — a line naming seat parts,
+/// or a header and the values under it — and has a row and a seat; a section is kept
+/// when the run names one. A part named a second time in a run starts the next seat, so
+/// three pages' `Seksjon A / Rad 5 / Sete 12` each read as their own. Any other line
+/// ends the run, so a lone `OLAF RYES PLASS 11` (an address) is a seat with no row, and
+/// none.
+private func seats(_ lines: [String]) -> [TicketSeat] {
+    var found: [TicketSeat] = []
+    var run: [SeatField: String] = [:]
+    func close() {
+        if let row = run[.row], let seat = run[.seat] {
+            let read = TicketSeat(section: run[.section], row: row, seat: seat)
+            if !found.contains(read) { found.append(read) }
+        }
+        run.removeAll()
+    }
+    var i = 0
+    while i < lines.count {
+        var fields = readSeatFields(lines[i])
+        var used = 1
+        if fields.isEmpty, isSeatHeader(lines[i]),
+           let table = readSeatTable(lines[i], lines[safe: i + 1]) {
+            fields = table
+            used = 2
+        }
+        if fields.isEmpty { close() }
+        for (field, value) in fields {
+            if run[field] != nil { close() }
+            run[field] = value
+        }
+        i += used
+    }
+    close()
+    return found
 }
 
 // MARK: - The date
