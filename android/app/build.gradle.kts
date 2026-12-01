@@ -121,7 +121,10 @@ android {
         // from defaultConfig it would follow the release build to Play and testers
         // would see "1.2.7" in the listing. The tag is the release's provenance.
         debug {
-            versionNameSuffix = System.getenv("GITHUB_RUN_NUMBER")?.let { ".$it" }
+            // The short sha says which commit the phone runs, readable from
+            // `dumpsys package ... | grep versionName`; omitted when git is absent.
+            versionNameSuffix = (System.getenv("GITHUB_RUN_NUMBER")?.let { ".$it" } ?: "") +
+                (if (gitSha == "nogit") "" else "-g$gitSha")
             // A distinct package id so a debug install coexists with a release/alpha-track
             // install on the same phone instead of colliding with it — Android refuses to
             // overwrite a higher versionCode, and Play's version code always outpaces the
