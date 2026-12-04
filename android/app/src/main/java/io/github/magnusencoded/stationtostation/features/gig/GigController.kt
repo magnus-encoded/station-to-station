@@ -30,6 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.magnusencoded.stationtostation.ui.recordedAsThere
+import io.github.magnusencoded.stationtostation.ui.unrecordedAsThere
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -413,6 +415,21 @@ class GigController(
             withContext(Dispatchers.IO) { runCatching { gossipAbout(gigId) } }
             syncGossip()
         }
+    }
+
+    /**
+     * "I was there", said afterwards (#808): a plan whose night has passed becomes
+     * `attended`, hand-recorded. Not a [checkIn]: no moment, no presence, no gossip.
+     */
+    fun recordWasThere(gigId: String, night: LocalDate?) {
+        val recorded = (state().attendanceByGig[gigId] ?: return).recordedAsThere(night) ?: return
+        updateAttendance(gigId) { recorded }
+    }
+
+    /** Takes [recordWasThere] back. */
+    fun unrecordWasThere(gigId: String) {
+        val current = state().attendanceByGig[gigId] ?: return
+        updateAttendance(gigId) { current.unrecordedAsThere() }
     }
 
     /** Writes one gig's attendance to state and disk together, never one without the other. */

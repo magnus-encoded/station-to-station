@@ -166,6 +166,24 @@ fun plannedStatus(
 fun isPlanned(provenance: String?): Boolean = provenance == StoredAttendance.Provenance.PLANNED
 
 /**
+ * "I was there", said afterwards by hand (#808). A night that has passed is not thereby a
+ * night I attended, so nothing infers it: a **Ticket** imported while the night was ahead
+ * stays `planned` until a person says so. Returns the claim at `attended` with everything
+ * else carried (its Admissions), or null when it is not a plan or the [night] is not yet
+ * behind [today].
+ *
+ * Deliberately not `checked_in`: no [StoredAttendance.checkedInAt], no presence, no gossip.
+ * It is hand-recorded and not witnessed. The Swift twin is not yet written.
+ */
+fun StoredAttendance.recordedAsThere(night: LocalDate?, today: LocalDate = LocalDate.now()): StoredAttendance? =
+    if (isPlanned(provenance) && night != null && night < today) withProvenance(StoredAttendance.Provenance.ATTENDED)
+    else null
+
+/** Takes [recordedAsThere] back: only an `attended` claim returns to `planned`; a live check-in is never touched. */
+fun StoredAttendance.unrecordedAsThere(): StoredAttendance =
+    if (provenance == StoredAttendance.Provenance.ATTENDED) withProvenance(StoredAttendance.Provenance.PLANNED) else this
+
+/**
  * The words on a **Gig**'s headline chip. A plan speaks in the calendar's terms until
  * its night passes; everything else — and every plan whose night has gone — speaks in
  * the record's, via [setlistStatus].
