@@ -57,4 +57,15 @@ class PastTicketGigTest {
         assertNull(live.recordedAsThere(LocalDate.of(2026, 2, 1), today))
         assertEquals(live, live.unrecordedAsThere())
     }
+
+    // The screen offers "I was there" only while `isPlanned(attendanceByGig[id]?.provenance)`,
+    // and recordWasThere returns when no plan is stored. The two must agree (#808).
+    @Test fun `a past gig with no stored plan is not offered I was there`() {
+        val stored = emptyMap<String, StoredAttendance>()
+        assertFalse(isPlanned(stored[gig.id]?.provenance))
+    }
+
+    @Test fun `a past gig that was never planned stays out of Future`() {
+        assertTrue(plannedLane(listOf(gig), emptyMap()).isEmpty())
+    }
 }
