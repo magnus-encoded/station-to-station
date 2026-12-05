@@ -520,6 +520,7 @@ fun StationEventScreen(
                     }
                 },
                 onCheckIn = { if (setlist != null) viewModel.gig.checkIn(setlist.id) },
+                onWasThere = { if (setlist != null) viewModel.gig.recordWasThere(setlist.id, setlist.localDate()) },
                 onNotGoing = {
                     if (setlist != null) {
                         viewModel.gig.removePlannedGig(setlist.id)
@@ -910,6 +911,7 @@ private fun EventBottomBar(
     onAdopt: () -> Unit,
     onDeleteNight: () -> Unit,
     onCheckIn: () -> Unit,
+    onWasThere: () -> Unit,
     onNotGoing: () -> Unit,
     onAddToCalendar: () -> Unit,
     onInvite: () -> Unit,
@@ -1036,7 +1038,15 @@ private fun EventBottomBar(
             when (timeState) {
                 // Over: adding a setlist is a past action, so the setlist.fm
                 // crumb belongs here and only here.
-                GigTimeState.PAST -> setlist.url?.let { url ->
+                GigTimeState.PAST -> {
+                    // A past night is not an attended one (#808): saying so is the user's act.
+                    Text(
+                        "I was there — record it",
+                        color = Amber,
+                        fontSize = 13.sp,
+                        modifier = Modifier.clickable(onClick = onWasThere).padding(vertical = 6.dp),
+                    )
+                    setlist.url?.let { url ->
                     Text(
                         "‹ swipe to open this show on setlist.fm",
                         color = Slate,
@@ -1045,6 +1055,7 @@ private fun EventBottomBar(
                             .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             .padding(vertical = 6.dp),
                     )
+                    }
                 }
                 // The night itself: maps and check-in, handled above. No
                 // crumb, no plan-ahead buttons.
