@@ -277,11 +277,8 @@ fun StationEventScreen(
     // below, exactly as they behaved before, so the swipe never contradicts the hint.
     // --- The Historian's half: my own Log of this night, and where it goes ---------
     //
-    // A Log makes sense the moment I am known to have been there — a check-in, or a
-    // night this app minted itself, which only ever happens by someone standing in
-    // front of the stage tapping an Act. It stays available *forever* after that:
-    // remembering a song three days later must cost nothing, so nothing below removes
-    // the editor. The clock only decides which action leads.
+    // Local Gigs keep an editable Log, including those minted from plans or Tickets.
+    // Log availability is not evidence of attendance.
     val log = setlist?.let { state.logsByGig[it.id] } ?: StoredLog()
     // What there is to convert: setlist.fm's songs, or a **Log** I said was complete.
     // A night I checked into never reaches the convert branch below — `canLog` claims
@@ -520,6 +517,7 @@ fun StationEventScreen(
                     }
                 },
                 onCheckIn = { if (setlist != null) viewModel.gig.checkIn(setlist.id) },
+                onWasThere = { if (setlist != null) viewModel.gig.recordWasThere(setlist.id, setlist.localDate()) },
                 onNotGoing = {
                     if (setlist != null) {
                         viewModel.gig.removePlannedGig(setlist.id)
@@ -910,6 +908,7 @@ private fun EventBottomBar(
     onAdopt: () -> Unit,
     onDeleteNight: () -> Unit,
     onCheckIn: () -> Unit,
+    onWasThere: () -> Unit,
     onNotGoing: () -> Unit,
     onAddToCalendar: () -> Unit,
     onInvite: () -> Unit,
@@ -917,11 +916,7 @@ private fun EventBottomBar(
 ) {
     val context = LocalContext.current
     if (canLog && setlist != null) {
-        // A night I was at that this app is the record of. Capture is the leaf,
-        // always — the chip in the header is the permanent door to setlist.fm,
-        // so nothing here has to become a handoff when the night ends. The clock
-        // only changes the wording: prompting while you are there, quiet
-        // correction afterwards.
+        // The Log stays editable after the night ends; the clock changes its prompt.
         Column(
             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -945,6 +940,7 @@ private fun EventBottomBar(
                         .padding(vertical = 6.dp),
                 )
             }
+            RecordPastAttendance(planned, setlist.localDate(), onWasThere)
             Text(
                 when (leaf) {
                     // The entries are the set; the way in is under it.
@@ -1036,7 +1032,9 @@ private fun EventBottomBar(
             when (timeState) {
                 // Over: adding a setlist is a past action, so the setlist.fm
                 // crumb belongs here and only here.
-                GigTimeState.PAST -> setlist.url?.let { url ->
+                GigTimeState.PAST -> {
+                    RecordPastAttendance(planned, setlist.localDate(), onWasThere)
+                    setlist.url?.let { url ->
                     Text(
                         "‹ swipe to open this show on setlist.fm",
                         color = Slate,
@@ -1045,6 +1043,7 @@ private fun EventBottomBar(
                             .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             .padding(vertical = 6.dp),
                     )
+                    }
                 }
                 // The night itself: maps and check-in, handled above. No
                 // crumb, no plan-ahead buttons.
@@ -1173,6 +1172,18 @@ private fun EventBottomBar(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RecordPastAttendance(planned: Boolean, night: LocalDate?, onWasThere: () -> Unit) {
+    if (offersRecordPastAttendance(planned, night)) {
+        Text(
+            "I was there — record it",
+            color = Amber,
+            fontSize = 13.sp,
+            modifier = Modifier.clickable(onClick = onWasThere).padding(vertical = 6.dp),
+        )
     }
 }
 
