@@ -4,6 +4,7 @@ import io.github.magnusencoded.stationtostation.data.StoredAdmission
 import io.github.magnusencoded.stationtostation.data.StoredAttendance
 import io.github.magnusencoded.stationtostation.data.plannedLane
 import io.github.magnusencoded.stationtostation.data.setlistfm.FmSetlist
+import io.github.magnusencoded.stationtostation.ui.offersRecordPastAttendance
 import io.github.magnusencoded.stationtostation.ui.isPlanned
 import io.github.magnusencoded.stationtostation.ui.recordedAsThere
 import io.github.magnusencoded.stationtostation.ui.showsMediaBlock
@@ -24,6 +25,24 @@ class PastTicketGigTest {
         admissions = listOf(StoredAdmission(payload = "FIXTURE-0001", symbology = "qr")),
     )
     private val today = LocalDate.of(2026, 12, 4)
+
+    @Test fun `the bottom bar offers attendance for both local and matched past planned gigs`() {
+        for (url in listOf(null, "https://www.setlist.fm/setlist/fixture.html")) {
+            val night = gig.copy(url = url)
+            assertTrue(offersRecordPastAttendance(
+                planned = isPlanned(ticket.provenance),
+                night = night.localDate(),
+                now = today.atTime(12, 0),
+            ))
+        }
+    }
+
+    @Test fun `the bottom bar keeps day-of plans and recorded attendance out of the past attendance action`() {
+        assertFalse(offersRecordPastAttendance(true, today, today.atTime(12, 0)))
+        assertFalse(offersRecordPastAttendance(true, today.plusDays(1), today.atTime(12, 0)))
+        assertFalse(offersRecordPastAttendance(false, today.minusDays(1), today.atTime(12, 0)))
+        assertFalse(offersRecordPastAttendance(true, null, today.atTime(12, 0)))
+    }
 
     @Test fun `a past ticket gig with no attendance recorded stays in Future and takes no media`() {
         assertEquals(listOf(gig), plannedLane(listOf(gig), mapOf(gig.id to ticket)))

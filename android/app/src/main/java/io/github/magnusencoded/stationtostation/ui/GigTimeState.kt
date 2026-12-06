@@ -165,6 +165,13 @@ fun plannedStatus(
  */
 fun isPlanned(provenance: String?): Boolean = provenance == StoredAttendance.Provenance.PLANNED
 
+/** A planned Gig offers hand-recorded attendance after its check-in window closes. */
+fun offersRecordPastAttendance(
+    planned: Boolean,
+    night: LocalDate?,
+    now: LocalDateTime = LocalDateTime.now(),
+): Boolean = planned && night != null && gigTimeState(now, night) == GigTimeState.PAST
+
 /**
  * "I was there", said afterwards by hand (#808). A night that has passed is not thereby a
  * night I attended, so nothing infers it: a **Ticket** imported while the night was ahead
