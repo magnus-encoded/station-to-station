@@ -22,7 +22,7 @@ env:
 jobs:
   runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
       - name: Check out verifier scripts only
         uses: actions/checkout@v4
@@ -47,19 +47,31 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Create and boot disposable emulator
+      - name: Create and boot disposable emulator (bounded)
+        timeout-minutes: 5
         run: |
           set -euo pipefail
+          mkdir -p evidence
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "emulator" "platform-tools" "$IMAGE" >/dev/null
+          echo "stage=sdk-install $(date -u +%T)"
+          (yes | timeout 30 sdkmanager --licenses >/dev/null) || true
+          timeout 150 sdkmanager "emulator" "platform-tools" "$IMAGE" >evidence/sdkmanager.log 2>&1 || { tail -20 evidence/sdkmanager.log; echo "FAIL: sdkmanager"; exit 1; }
           echo no | avdmanager create avd -n ci -k "$IMAGE" -d pixel_6 --force
-          nohup emulator -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          adb wait-for-device
-          for i in $(seq 1 120); do
-            [ "$(adb -s "$EXPECTED_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 5
+          echo "stage=emulator-start $(date -u +%T)"
+          nohup emulator -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > evidence/emulator.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/emulator.pid"
+          echo "emulator pid=$(cat "$RUNNER_TEMP/emulator.pid")"
+          echo "stage=wait-for-device $(date -u +%T)"
+          timeout 90 adb -s "$EXPECTED_SERIAL" wait-for-device || { echo "FAIL: device never appeared"; exit 1; }
+          echo "stage=boot-loop $(date -u +%T)"
+          booted=0
+          for i in $(seq 1 36); do
+            kill -0 "$(cat "$RUNNER_TEMP/emulator.pid")" 2>/dev/null || { echo "FAIL: emulator process died"; exit 1; }
+            if [ "$(timeout 10 adb -s "$EXPECTED_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then booted=1; break; fi
+            sleep 5
           done
-          [ "$(adb -s "$EXPECTED_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+          [ "$booted" = 1 ] || { echo "FAIL: boot deadline (180s) exceeded"; exit 1; }
+          echo "stage=booted $(date -u +%T)"
 
       - name: Assert target properties (translated, not native)
         run: |
@@ -90,7 +102,30 @@ jobs:
           adb -s "$EXPECTED_SERIAL" shell pm list packages | grep -v 'stationtostation.fixture809' | grep stationtostation && exit 1 || true
 
       - name: Drive fixture UI and assert state
+        timeout-minutes: 3
         run: python3 .github/scripts/fixture809_drive.py evidence
+
+      - name: Capture emulator state
+        if: always()
+        run: |
+          mkdir -p evidence
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          {
+            echo "date=$(date -u +%FT%TZ)"
+            pid=$(cat "$RUNNER_TEMP/emulator.pid" 2>/dev/null || true)
+            echo "emulator_pid=$pid"
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "emulator_process=alive"; else echo "emulator_process=dead-or-never-started"; fi
+            echo "--- adb devices"; timeout 10 adb devices 2>&1 || true
+            echo "--- props"
+            for p in sys.boot_completed ro.build.version.sdk ro.product.cpu.abi ro.product.cpu.abilist ro.dalvik.vm.native.bridge ro.product.model ro.kernel.qemu; do
+              echo "$p=$(timeout 10 adb -s "$EXPECTED_SERIAL" shell getprop $p 2>/dev/null | tr -d '\r')"
+            done
+            echo "--- versions"
+            timeout 20 emulator -version 2>&1 | head -5 || true
+            timeout 20 sdkmanager --list_installed 2>&1 | grep -E 'emulator|platform-tools|system-images' || true
+          } > evidence/runtime-state.txt 2>&1 || true
+          cat evidence/runtime-state.txt
+          tail -50 evidence/emulator.log 2>/dev/null || echo "no emulator.log"
 
       - name: Upload evidence
         if: always()
@@ -100,3 +135,15 @@ jobs:
           path: |
             evidence
             run-head.txt
+
+      - name: Clean up own emulator (after capture and upload)
+        if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          pid=$(cat "$RUNNER_TEMP/emulator.pid" 2>/dev/null || true)
+          # Only the emulator this job started: tracked PID, and only the expected serial.
+          if [ "$(timeout 10 adb -s "$EXPECTED_SERIAL" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" = 1 ]; then
+            timeout 20 adb -s "$EXPECTED_SERIAL" emu kill || true
+          fi
+          if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then kill "$pid" || true; sleep 3; kill -9 "$pid" 2>/dev/null || true; fi
+          exit 0

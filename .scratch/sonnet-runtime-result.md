@@ -23,3 +23,16 @@ Fresh `pm clear` → launch MAIN → tap "Seed plans" → read `files/fixture809
 - Negatives (day-of, future, undated, attended, checked-in rows have no CTA) are covered only by the CTA count being exactly the two ticket taps; not asserted per row.
 - JSON assertions assume `attendance` is a map keyed by Gig id holding `provenance`/`admissions`/`checkedInAt`; the script was written without a run and the schema walk may need adjusting. Selectors and swipe coordinates assume a 1080-wide screen (pixel_6).
 - Unit proof ≠ runtime proof; the unit tests were not re-run.
+
+## W32 corrections (commit 50827a6dedc1a9cfec88b193f6db067b9cabe55a, not pushed)
+1. UI check now maps each ticket id to its own status node from the layout (header node + following status node), requires both TICKETS attended with the exact status line; evidence ui-rows.json, layout-after/relaunch xml, screenshots. No dedup count.
+2. Fail-closed target guard: workflow asserts single device == emulator-5554, ro.kernel.qemu=1, model, ABI before install; every adb call uses -s; driver guard() (single emulator-5554, qemu=1, abi x86_64) runs before pm/am/input mutations; pm clear/run-as restricted to fixture package. Native-bridge/ARM64 checks kept.
+3. adb failures raise AdbError(Exception) so poll() retries transient run-as reads; last trace saved to poll-<name>-trace.txt; permanent failures still fail with FAIL report.
+Limits: nothing executed locally (py_compile + YAML parse only). Runtime UNEXECUTED/UNVERIFIED until a CI run succeeds and is inspected. Run 47946482851 used the old script. Negatives not per-row asserted; no Shared/Private UI claim. Header-node/status adjacency assumes uiautomator document order.
+
+## W32 boot/observability fix (see commit hash via `git log -1`; not pushed)
+Root cause was code, not the image: unbounded `adb wait-for-device` before the 120x5s loop; job timeout 40 min; emulator.log in RUNNER_TEMP never uploaded.
+Finite bounds: job 10 min; boot step 5 min (sdkmanager 150s, wait-for-device 90s, boot loop 36x5=180s, per-call adb 10s); driver step 3 min.
+Capture: emulator log written straight to `evidence/emulator.log`; `evidence/sdkmanager.log`; `evidence/runtime-state.txt` (PID alive/dead, adb devices, props, emulator/sdk versions) in an `if: always()` step; stage lines on stdout; emulator-died and each failure exit leave the log in evidence. Upload is its own always-step, before cleanup.
+Cleanup (always, last): `adb -s emulator-5554 emu kill` only if qemu=1, then kill the tracked emulator PID. No other target touched. Driver guard, APK SHA/head/input checks and assertions unchanged.
+Runtime still UNVERIFIED: only YAML-parsed; a CI run must succeed and its artifact be inspected.
