@@ -154,6 +154,17 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
 
+        // A debug-signed build with its own package id and no way in: the manifest in
+        // src/fixture809 removes the ordinary launcher, its links and share filters and
+        // every permission, and its one activity holds synthetic Gigs only. Its APK
+        // differs from `debug`, so what it shows is not evidence about a debug artifact.
+        create("fixture809") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".fixture809"
+            versionNameSuffix = "${System.getenv("GITHUB_RUN_NUMBER")?.let { ".$it" } ?: ""}-fixture809"
+            signingConfig = signingConfigs.getByName("debug")
+        }
+
         release {
             isMinifyEnabled = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
