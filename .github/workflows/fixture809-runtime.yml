@@ -1,0 +1,95 @@
+name: Fixture809 runtime verification
+
+# Runs the exact CI-built fixture809 APK on a disposable emulator. Never builds the APK.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ sts-drive/813-runtime-verifier ]
+    paths: [ ".github/workflows/fixture809-runtime.yml", ".github/scripts/fixture809_*" ]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  REPO_RUN: "47896912521"
+  ARTIFACT_ID: "16094448958"
+  APK_SHA256: d78fb8737c5e2d821748b6050ec373e9478b7db11e4fafc6f48212696c4f433a
+  PR_HEAD: ecef534e99b07eb814b2d8a65579926eea1205f3
+  IMAGE: "system-images;android-36;google_apis;x86_64"
+
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out verifier scripts only
+        uses: actions/checkout@v4
+
+      - name: Download exact artifact and verify hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/actions/runs/$REPO_RUN" --jq '.head_sha' | tee run-head.txt
+          [ "$(cat run-head.txt)" = "$PR_HEAD" ]
+          d=$RUNNER_TEMP/artifact; mkdir -p "$d"
+          gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$d/a.zip"
+          unzip -q "$d/a.zip" -d "$d/x"
+          apk=$(ls "$d"/x/*.apk); [ "$(ls "$d"/x/*.apk | wc -l)" = 1 ]
+          echo "$APK_SHA256  $apk" | sha256sum -c -
+          cp "$apk" "$RUNNER_TEMP/fixture809.apk"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Create and boot disposable emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "emulator" "platform-tools" "$IMAGE" >/dev/null
+          echo no | avdmanager create avd -n ci -k "$IMAGE" -d pixel_6 --force
+          nohup emulator -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 120); do
+            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 5
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+
+      - name: Assert target properties (translated, not native)
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            for p in ro.build.version.sdk ro.product.cpu.abi ro.product.cpu.abilist ro.system.product.cpu.abilist ro.dalvik.vm.native.bridge ro.product.model ro.kernel.qemu; do
+              echo "$p=$(adb shell getprop $p | tr -d '\r')"
+            done
+          } | tee evidence/target.txt
+          grep -q '^ro.product.cpu.abi=x86_64' evidence/target.txt
+          grep -q 'arm64-v8a' evidence/target.txt
+          grep -q '^ro.dalvik.vm.native.bridge=libndk_translation' evidence/target.txt
+          echo "TRANSLATED x86_64 + libndk_translation; NOT native ARM64" | tee -a evidence/target.txt
+
+      - name: Install exact APK
+        run: |
+          set -euo pipefail
+          adb install -r "$RUNNER_TEMP/fixture809.apk" | tee evidence/install.txt
+          grep -q Success evidence/install.txt
+          adb shell pm list packages | grep -c 'stationtostation' | tee evidence/package-count.txt
+          adb shell pm list packages | grep -v 'stationtostation.fixture809' | grep stationtostation && exit 1 || true
+
+      - name: Drive fixture UI and assert state
+        run: python3 .github/scripts/fixture809_drive.py evidence
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixture809-runtime-evidence
+          path: |
+            evidence
+            run-head.txt
