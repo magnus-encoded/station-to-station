@@ -54,6 +54,44 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Inventory Gradle tasks before fixture809 tests
+        working-directory: android
+        run: |
+          set +e
+          out="$RUNNER_TEMP/gradle-inventory"
+          mkdir -p "$out"
+          {
+            echo "runner HEAD: $(git rev-parse HEAD)"
+            echo "GITHUB_SHA: $GITHUB_SHA"
+            git status --short
+            echo "--- fixture809 in build config ---"
+            grep -rn fixture809 app/build.gradle.kts build.gradle.kts settings.gradle.kts
+            echo "grep rc=$?"
+            ls app/src
+          } > "$out/checkout.txt" 2>&1
+          ./gradlew --no-daemon :app:tasks --all > "$out/tasks.txt" 2>&1
+          rc=$?
+          {
+            echo "### Gradle inventory (gradle rc=$rc)"
+            echo '```'
+            cat "$out/checkout.txt"
+            echo '```'
+            echo "fixture809 tasks:"
+            echo '```'
+            grep -i fixture809 "$out/tasks.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "gradle-inventory-dir=$out" >> "$GITHUB_ENV"
+          exit 0
+
+      - name: Upload Gradle inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gradle-inventory
+          path: ${{ runner.temp }}/gradle-inventory
+          retention-days: 7
+
       - name: Run fixture809 unit tests
         working-directory: android
         run: ./gradlew --no-daemon testFixture809UnitTest
