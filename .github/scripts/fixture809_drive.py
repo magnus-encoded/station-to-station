@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drives the fixture809 UI on an emulator and asserts persisted + displayed state.
 Usage: fixture809_drive.py <outdir>. Needs adb on PATH and one booted emulator."""
-import json, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import json, os, re, subprocess, sys, time, traceback, xml.etree.ElementTree as ET
 from pathlib import Path
 
 PKG = "io.github.magnusencoded.stationtostation.fixture809"
@@ -12,11 +12,38 @@ CTA = "I was there — record it"
 out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 report = {"steps": [], "limits": [
     "Fixture UI prints a media-eligibility boolean (media=), not the Shared/Private controls.",
+    "Per-ticket status is read from the layout (header node followed by its status node); negatives are not per-row asserted.",
     "Translated (libndk) x86_64 emulator, not native ARM64."]}
 
+SERIAL = os.environ.get("EXPECTED_SERIAL", "emulator-5554")
+EXPECTED_ABI = "x86_64"
+MUTATING = {"pm", "am", "input"}
+_guarded = [0.0]
+
+class AdbError(Exception):
+    """A failed adb call; an Exception (not SystemExit) so poll() can retry transient reads."""
+
+def _raw(*a):
+    return subprocess.run(["adb", "-s", SERIAL, *a], capture_output=True, text=True, timeout=120)
+
+def guard():
+    """Fail closed unless SERIAL is the single attached device and is a CI emulator."""
+    devs = subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=60).stdout.split("\n")[1:]
+    devs = [l.split()[0] for l in devs if l.strip() and l.split()[1] == "device"]
+    if devs != [SERIAL] or not SERIAL.startswith("emulator-"):
+        raise SystemExit(f"GUARD: expected exactly [{SERIAL}] emulator, got {devs}")
+    def prop(k): return _raw("shell", "getprop", k).stdout.strip()
+    got = {"ro.kernel.qemu": prop("ro.kernel.qemu"), "ro.product.cpu.abi": prop("ro.product.cpu.abi")}
+    if got["ro.kernel.qemu"] != "1" or got["ro.product.cpu.abi"] != EXPECTED_ABI or "sdk" not in prop("ro.product.model").lower() and "emulator" not in prop("ro.product.model").lower() and "pixel" not in prop("ro.product.model").lower():
+        raise SystemExit(f"GUARD: not the expected CI emulator: {got} model={prop('ro.product.model')}")
+    _guarded[0] = time.time()
+
 def adb(*a, check=True):
-    r = subprocess.run(["adb", *a], capture_output=True, text=True, timeout=120)
-    if check and r.returncode: raise SystemExit(f"adb {a}: {r.stderr}")
+    if a[0] == "shell" and a[1] in MUTATING and time.time() - _guarded[0] > 20: guard()
+    if a[0] == "shell" and a[1] == "run-as" and a[2] != PKG: raise SystemExit("GUARD: only the fixture package may be touched")
+    if a[:3] == ("shell", "pm", "clear") and a[3] != PKG: raise SystemExit("GUARD: pm clear is fixture-only")
+    r = _raw(*a)
+    if check and r.returncode: raise AdbError(f"adb {a}: rc={r.returncode} {r.stderr}")
     return r.stdout
 
 def dump(tag=None):
@@ -46,13 +73,23 @@ def tap_text(text):
     assert b, f"no node {text!r}"
     adb("shell", "input", "tap", *map(str, center(b))); time.sleep(1.5)
 
-def texts_all():
-    top(); seen = []
+def rows_all():
+    """Ticket-id -> (header, status), read from the UI: each status line is the text node
+    that follows its row's header node (header = '<id> · night ... · provenance')."""
+    top(); rows = {}; other = []
     for _ in range(14):
-        for t, _b in dump():
-            if t not in seen: seen.append(t)
+        nodes = [t for t, _b in dump()]
+        for i, t in enumerate(nodes):
+            if t.startswith(P) and " · " in t:
+                nxt = nodes[i + 1] if i + 1 < len(nodes) else ""
+                if nxt.startswith("future="): rows[t.split(" · ")[0]] = (t, nxt)
+            else: other.append(t)
         adb("shell", "input", "swipe", "540", "1700", "540", "700", "300")
-    return seen
+    return rows, other
+
+def texts_all():
+    rows, other = rows_all()
+    return other + [h for h, _s in rows.values()]
 
 def state():
     raw = adb("shell", "run-as", PKG, "cat", "files/fixture809-timelines.json")
@@ -74,7 +111,8 @@ def poll(name, fn, secs=30):
         try:
             last = fn()
             if last: report["steps"].append({name: "ok"}); return last
-        except Exception as e: last = repr(e)
+        except Exception as e:
+            last = repr(e); (out / f"poll-{name}-trace.txt").write_text(traceback.format_exc())
         time.sleep(1.5)
     report["steps"].append({name: f"FAIL {last}"}); (out / "report.json").write_text(json.dumps(report, indent=1))
     raise SystemExit(f"{name} failed: {last}")
@@ -83,6 +121,8 @@ def launch():
     adb("shell", "am", "start", "-W", "-n", f"{PKG}/.fixture809.Fixture809Activity", "-a", "android.intent.action.MAIN")
     time.sleep(3)
 
+guard()
+report["guard"] = {"serial": SERIAL}
 adb("shell", "pm", "clear", PKG, check=False)
 launch()
 def shot(n): (out / f"{n}.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
@@ -112,13 +152,16 @@ for t in TICKETS:
     assert a1[t]["admissions"] == a0[t]["admissions"], "admissions changed"
     assert a1[t].get("checkedInAt") is None, "checkedInAt set"
 poll("cta-gone", lambda: CTA not in texts_all())
+WANT = "future=false media=true admissions=1 checkedInAt=null"
 def ui_ok():
-    ts = texts_all()
-    return sum(1 for t in ts if "future=false media=true admissions=1 checkedInAt=null" in t) >= 2 and ts
-ts = poll("ui-after-tap", ui_ok); shot("after")
+    rows, _ = rows_all()
+    good = all(t in rows and rows[t][1] == WANT and rows[t][0].endswith("attended") for t in TICKETS)
+    if good: (out / "ui-rows.json").write_text(json.dumps(rows, indent=1))
+    return good and rows
+ts = poll("ui-after-tap", ui_ok); dump("layout-after"); shot("after")
 adb("shell", "am", "force-stop", PKG); time.sleep(1); launch()
 a2 = poll("persisted-after-relaunch", attended)
-poll("ui-after-relaunch", ui_ok); shot("relaunch")
+poll("ui-after-relaunch", ui_ok); dump("layout-relaunch"); shot("relaunch")
 (out / "state-relaunch.json").write_text(json.dumps(a2, indent=1))
 report["result"] = "PASS"; (out / "report.json").write_text(json.dumps(report, indent=1))
 print("PASS")

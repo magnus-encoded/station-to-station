@@ -16,6 +16,7 @@ env:
   ARTIFACT_ID: "16094448958"
   APK_SHA256: d78fb8737c5e2d821748b6050ec373e9478b7db11e4fafc6f48212696c4f433a
   PR_HEAD: ecef534e99b07eb814b2d8a65579926eea1205f3
+  EXPECTED_SERIAL: emulator-5554
   IMAGE: "system-images;android-36;google_apis;x86_64"
 
 jobs:
@@ -56,9 +57,9 @@ jobs:
           nohup emulator -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb wait-for-device
           for i in $(seq 1 120); do
-            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 5
+            [ "$(adb -s "$EXPECTED_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 5
           done
-          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+          [ "$(adb -s "$EXPECTED_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
 
       - name: Assert target properties (translated, not native)
         run: |
@@ -66,9 +67,12 @@ jobs:
           mkdir -p evidence
           {
             for p in ro.build.version.sdk ro.product.cpu.abi ro.product.cpu.abilist ro.system.product.cpu.abilist ro.dalvik.vm.native.bridge ro.product.model ro.kernel.qemu; do
-              echo "$p=$(adb shell getprop $p | tr -d '\r')"
+              echo "$p=$(adb -s "$EXPECTED_SERIAL" shell getprop $p | tr -d '\r')"
             done
           } | tee evidence/target.txt
+          [ "$(adb devices | awk 'NR>1 && $2=="device"{print $1}')" = "$EXPECTED_SERIAL" ]
+          grep -q '^ro.kernel.qemu=1' evidence/target.txt
+          grep -qi '^ro.product.model=.*\(sdk\|emulator\|pixel\)' evidence/target.txt
           grep -q '^ro.product.cpu.abi=x86_64' evidence/target.txt
           grep -q 'arm64-v8a' evidence/target.txt
           grep -q '^ro.dalvik.vm.native.bridge=libndk_translation' evidence/target.txt
@@ -77,10 +81,13 @@ jobs:
       - name: Install exact APK
         run: |
           set -euo pipefail
-          adb install -r "$RUNNER_TEMP/fixture809.apk" | tee evidence/install.txt
+          # Target guard (above) already passed; re-check immediately before the first mutation.
+          [ "$(adb devices | awk 'NR>1 && $2=="device"{print $1}')" = "$EXPECTED_SERIAL" ]
+          [ "$(adb -s "$EXPECTED_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]
+          adb -s "$EXPECTED_SERIAL" install -r "$RUNNER_TEMP/fixture809.apk" | tee evidence/install.txt
           grep -q Success evidence/install.txt
-          adb shell pm list packages | grep -c 'stationtostation' | tee evidence/package-count.txt
-          adb shell pm list packages | grep -v 'stationtostation.fixture809' | grep stationtostation && exit 1 || true
+          adb -s "$EXPECTED_SERIAL" shell pm list packages | grep -c 'stationtostation' | tee evidence/package-count.txt
+          adb -s "$EXPECTED_SERIAL" shell pm list packages | grep -v 'stationtostation.fixture809' | grep stationtostation && exit 1 || true
 
       - name: Drive fixture UI and assert state
         run: python3 .github/scripts/fixture809_drive.py evidence
