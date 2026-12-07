@@ -9,7 +9,6 @@ import io.github.magnusencoded.stationtostation.data.setlistfm.FmArtist
 import io.github.magnusencoded.stationtostation.data.setlistfm.FmSetlist
 import io.github.magnusencoded.stationtostation.data.setlistfm.FmVenue
 import io.github.magnusencoded.stationtostation.ui.isPlanned
-import io.github.magnusencoded.stationtostation.ui.recordedAsThere
 import io.github.magnusencoded.stationtostation.ui.showsMediaBlock
 import java.time.LocalDate
 
@@ -80,18 +79,6 @@ object Fixture809Scenario {
     /** Moves the two ticket plans' nights behind [today]. Nothing else changes. */
     suspend fun age(store: TimelineStore, today: LocalDate) {
         for (role in Role.values().filter { it.ticket }) store.savePlanned(gig(role, today, aged = true))
-    }
-
-    /**
-     * What the "I was there" button does, by the same rule [GigController.recordWasThere]
-     * applies: a stored plan whose night is behind [today] becomes `attended`.
-     */
-    suspend fun recordWasThere(store: TimelineStore, gigId: String, today: LocalDate): Boolean {
-        val cache = store.load()
-        val night = cache.planned().firstOrNull { it.id == gigId }?.localDate()
-        val recorded = cache.attendance()[gigId]?.recordedAsThere(night, today) ?: return false
-        store.saveAttendance(gigId, recorded)
-        return true
     }
 
     data class Row(

@@ -890,7 +890,7 @@ fun StationEventScreen(
 }
 
 @Composable
-private fun EventBottomBar(
+internal fun EventBottomBar(
     setlist: FmSetlist?,
     canLog: Boolean,
     planned: Boolean,

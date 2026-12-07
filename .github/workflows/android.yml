@@ -107,9 +107,9 @@ jobs:
           path: android/app/build/outputs/apk/measure/*.apk
           retention-days: 7
 
-      # The isolated attendance fixture (#809): a separate package id, no launcher link
-      # to the ordinary app, no permissions. Built beside the ordinary variants so one
-      # run proves the ordinary ids did not move and the fixture's is distinct.
+      # The isolated attendance fixture: a separate package id, no launcher link to the
+      # ordinary app, no permissions. Built beside the ordinary variants so one run proves
+      # the ordinary ids did not move and the fixture's is distinct.
       - name: Build fixture809 and release APKs
         working-directory: android
         run: ./gradlew --no-daemon assembleFixture809 assembleRelease
@@ -153,12 +153,27 @@ jobs:
             echo "fixture809 keeps an ordinary ingress"; exit 1
           fi
 
+          dexdir=$(mktemp -d)
+          dex() {
+            mkdir -p "$dexdir/$1"
+            unzip -q -o "$(apk "$1")" 'classes*.dex' -d "$dexdir/$1"
+            ls "$dexdir/$1"/classes*.dex > /dev/null
+          }
+          # grep exits 0 on a match, 1 on none, 2 on error; only 1 means "absent".
+          has() {
+            local rc=0
+            grep -aq "$1" "${@:2}" || rc=$?
+            [ "$rc" -le 1 ] || { echo "grep failed ($rc)"; exit 1; }
+            [ "$rc" -eq 0 ]
+          }
           for v in debug measure release; do
-            if unzip -p "$(apk $v)" 'classes*.dex' | grep -aq Fixture809; then
+            dex "$v"
+            if has Fixture809 "$dexdir/$v"/classes*.dex; then
               echo "$v contains fixture code"; exit 1
             fi
           done
-          unzip -p "$(apk fixture809)" 'classes*.dex' | grep -aq Fixture809Activity
+          dex fixture809
+          has Fixture809Activity "$dexdir"/fixture809/classes*.dex
 
       - name: Upload fixture809 APK artifact
         uses: actions/upload-artifact@v7

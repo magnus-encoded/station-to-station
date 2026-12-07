@@ -5,6 +5,7 @@ import io.github.magnusencoded.stationtostation.data.TimelineStore
 import io.github.magnusencoded.stationtostation.fixture809.Fixture809Scenario.Role
 import io.github.magnusencoded.stationtostation.ui.isPlanned
 import io.github.magnusencoded.stationtostation.ui.offersRecordPastAttendance
+import io.github.magnusencoded.stationtostation.ui.recordedAsThere
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +27,14 @@ class Fixture809ScenarioTest {
 
     private fun rowsOn(file: File) = runBlocking { Fixture809Scenario.rows(TimelineStore(file)) }
         .associateBy { it.setlist.id }
+
+    private suspend fun recordWasThere(store: TimelineStore, gigId: String, today: LocalDate): Boolean {
+        val cache = store.load()
+        val night = cache.planned().firstOrNull { it.id == gigId }?.localDate()
+        val recorded = cache.attendance()[gigId]?.recordedAsThere(night, today) ?: return false
+        store.saveAttendance(gigId, recorded)
+        return true
+    }
 
     @Test fun `ticket plans stored while their night is ahead are not offered past attendance`() {
         val file = freshFile()
@@ -64,7 +73,7 @@ class Fixture809ScenarioTest {
         val before = rowsOn(file)
         for (role in ticketRoles) {
             val id = Fixture809Scenario.gigId(role)
-            assertTrue(runBlocking { Fixture809Scenario.recordWasThere(TimelineStore(file), id, today) })
+            assertTrue(runBlocking { recordWasThere(TimelineStore(file), id, today) })
             val row = rowsOn(file).getValue(id)
             assertEquals(StoredAttendance.Provenance.ATTENDED, row.attendance.provenance)
             assertFalse(row.inFuture)
@@ -82,7 +91,7 @@ class Fixture809ScenarioTest {
         runBlocking { Fixture809Scenario.seed(TimelineStore(file), today) }
         for (role in ticketRoles) {
             val id = Fixture809Scenario.gigId(role)
-            assertFalse(runBlocking { Fixture809Scenario.recordWasThere(TimelineStore(file), id, today) })
+            assertFalse(runBlocking { recordWasThere(TimelineStore(file), id, today) })
             assertEquals(StoredAttendance.Provenance.PLANNED, rowsOn(file).getValue(id).attendance.provenance)
         }
     }
@@ -98,7 +107,7 @@ class Fixture809ScenarioTest {
         for (role in listOf(Role.DAY_OF, Role.FUTURE, Role.UNDATED, Role.ATTENDED, Role.CHECKED_IN)) {
             assertFalse(role.name, rows.getValue(Fixture809Scenario.gigId(role)).offered())
         }
-        assertFalse(runBlocking { Fixture809Scenario.recordWasThere(TimelineStore(file), Fixture809Scenario.gigId(Role.DAY_OF), today) })
+        assertFalse(runBlocking { recordWasThere(TimelineStore(file), Fixture809Scenario.gigId(Role.DAY_OF), today) })
     }
 
     @Test fun `a live check-in keeps its moment and an attended gig stays out of Future`() {
@@ -116,7 +125,7 @@ class Fixture809ScenarioTest {
         val file = freshFile()
         runBlocking { Fixture809Scenario.seed(TimelineStore(file), today) }
         assertFalse(rowsOn(file).containsKey("${Fixture809Scenario.ID_PREFIX}unplanned"))
-        assertFalse(runBlocking { Fixture809Scenario.recordWasThere(TimelineStore(file), "${Fixture809Scenario.ID_PREFIX}unplanned", today) })
+        assertFalse(runBlocking { recordWasThere(TimelineStore(file), "${Fixture809Scenario.ID_PREFIX}unplanned", today) })
     }
 
     @Test fun `every stored id and payload is synthetic`() {

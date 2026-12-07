@@ -1,5 +1,6 @@
 package io.github.magnusencoded.stationtostation.fixture809
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,7 +23,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.magnusencoded.stationtostation.data.TimelineStore
-import io.github.magnusencoded.stationtostation.ui.RecordPastAttendance
+import io.github.magnusencoded.stationtostation.UiState
+import io.github.magnusencoded.stationtostation.data.DeviceLocation
+import io.github.magnusencoded.stationtostation.data.gossip.GossipStore
+import io.github.magnusencoded.stationtostation.data.photos.PhotoRepository
+import io.github.magnusencoded.stationtostation.data.setlistfm.SetlistFmClient
+import io.github.magnusencoded.stationtostation.features.gig.GigController
+import io.github.magnusencoded.stationtostation.ui.EventBottomBar
+import io.github.magnusencoded.stationtostation.ui.GigLeaf
+import io.github.magnusencoded.stationtostation.data.isLocal
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
@@ -40,17 +49,39 @@ class Fixture809Activity : ComponentActivity() {
             return
         }
         val store = TimelineStore(File(filesDir, "fixture809-timelines.json"))
-        setContent { MaterialTheme { Surface { Fixture809Screen(store) } } }
+        setContent { MaterialTheme { Surface { Fixture809Screen(store, this) } } }
     }
 }
 
 @Composable
-private fun Fixture809Screen(store: TimelineStore) {
+private fun Fixture809Screen(store: TimelineStore, context: Context) {
     val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
+    var ui by remember { mutableStateOf(UiState()) }
     var rows by remember { mutableStateOf(emptyList<Fixture809Scenario.Row>()) }
-    val reload: () -> Unit = { scope.launch { rows = Fixture809Scenario.rows(store) } }
-    LaunchedEffect(Unit) { rows = Fixture809Scenario.rows(store) }
+    val gig = remember {
+        GigController(
+            state = { ui },
+            update = { change -> ui = change(ui) },
+            timelines = store,
+            photos = PhotoRepository(context),
+            where = DeviceLocation(context),
+            setlistFm = SetlistFmClient(keySource = { null }),
+            gossip = GossipStore(context),
+            scope = scope,
+            setGigMedia = { _, _ -> },
+            syncGossip = {},
+            gossipAbout = {},
+        )
+    }
+    val reload: () -> Unit = {
+        scope.launch {
+            val cache = store.load()
+            ui = ui.copy(plannedGigs = cache.planned(), attendanceByGig = cache.attendance())
+            rows = Fixture809Scenario.rows(store)
+        }
+    }
+    LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Fixture 809 — synthetic data only")
@@ -58,11 +89,35 @@ private fun Fixture809Screen(store: TimelineStore) {
         Button(onClick = { scope.launch { Fixture809Scenario.age(store, today); reload() } }) { Text("Age ticket plans (stored dates only)") }
         Button(onClick = reload) { Text("Reload from storage") }
         for (row in rows) {
-            Text("${row.setlist.id} · night ${row.setlist.eventDate} · ${row.attendance.provenance}")
+            val setlist = row.setlist
+            Text("${setlist.id} · night ${setlist.eventDate} · ${row.attendance.provenance}")
             Text("future=${row.inFuture} media=${row.showsMedia} admissions=${row.attendance.admissions.size} checkedInAt=${row.attendance.checkedInAt}")
-            RecordPastAttendance(planned = row.planned, night = row.night) {
-                scope.launch { Fixture809Scenario.recordWasThere(store, row.setlist.id, today); reload() }
-            }
+            val localGig = setlist.isLocal()
+            val checkedIn = row.attendance.checkedInAt != null
+            EventBottomBar(
+                setlist = setlist,
+                canLog = checkedIn || localGig,
+                planned = row.planned,
+                checkedIn = checkedIn,
+                convertible = false,
+                localGig = localGig,
+                leaf = GigLeaf.PLAN,
+                made = emptyList(),
+                calendarEventUri = null,
+                showTicket = false,
+                admissions = row.attendance.admissions,
+                presenceRow = {},
+                onPublish = {},
+                onMakePlaylist = {},
+                onAdopt = {},
+                onDeleteNight = {},
+                onCheckIn = {},
+                onWasThere = { gig.recordWasThere(setlist.id, setlist.localDate()); reload() },
+                onNotGoing = {},
+                onAddToCalendar = {},
+                onInvite = {},
+                onForgetPlaylist = {},
+            )
         }
     }
 }
