@@ -56,7 +56,12 @@ jobs:
           echo "stage=sdk-install $(date -u +%T)"
           (yes | timeout 30 sdkmanager --licenses >/dev/null) || true
           timeout 150 sdkmanager "emulator" "platform-tools" "$IMAGE" >evidence/sdkmanager.log 2>&1 || { tail -20 evidence/sdkmanager.log; echo "FAIL: sdkmanager"; exit 1; }
-          echo no | avdmanager create avd -n ci -k "$IMAGE" -d pixel_6 --force
+          sudo apt-get update -qq && sudo apt-get install -y -qq libpulse0 || { echo "FAIL: apt libpulse0"; exit 1; }
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | avdmanager create avd -n ci -k "$IMAGE" -d pixel_6 --force -p "$ANDROID_AVD_HOME/ci.avd"
+          { echo "avd_home=$ANDROID_AVD_HOME"; ls -la "$ANDROID_AVD_HOME"; emulator -list-avds; ldd "$ANDROID_HOME/emulator/emulator" "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* 2>&1 | grep 'not found'; } 2>&1 | tee evidence/avd-deps.txt
+          [ -f "$ANDROID_AVD_HOME/ci.ini" ] || { echo "FAIL: ci.ini missing"; exit 1; }
           echo "stage=emulator-start $(date -u +%T)"
           nohup emulator -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > evidence/emulator.log 2>&1 &
           echo $! > "$RUNNER_TEMP/emulator.pid"
