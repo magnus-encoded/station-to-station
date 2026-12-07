@@ -94,7 +94,15 @@ jobs:
 
       - name: Run fixture809 unit tests
         working-directory: android
-        run: ./gradlew --no-daemon testFixture809UnitTest
+        run: |
+          ./gradlew --no-daemon testFixture809UnitTest
+          # A task that is skipped or finds no classes still exits 0; require result XML.
+          results=app/build/test-results/testFixture809UnitTest
+          ls "$results"/*.xml
+          grep -l 'Fixture809ScenarioTest' "$results"/*.xml
+          if grep -h -E '<testsuite [^>]*tests="0"' "$results"/*.xml; then
+            echo "fixture809 suite ran zero tests"; exit 1
+          fi
 
       - name: Build debug APK
         working-directory: android
