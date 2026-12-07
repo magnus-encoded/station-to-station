@@ -60,10 +60,19 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | avdmanager create avd -n ci -k "$IMAGE" -d pixel_6 --force -p "$ANDROID_AVD_HOME/ci.avd"
-          { echo "avd_home=$ANDROID_AVD_HOME"; ls -la "$ANDROID_AVD_HOME"; emulator -list-avds; ldd "$ANDROID_HOME/emulator/emulator" "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* 2>&1 | grep 'not found'; } 2>&1 | tee evidence/avd-deps.txt
+          EMU="$ANDROID_HOME/emulator/emulator"
+          [ -x "$EMU" ] || { echo "FAIL: emulator binary missing"; exit 1; }
           [ -f "$ANDROID_AVD_HOME/ci.ini" ] || { echo "FAIL: ci.ini missing"; exit 1; }
+          [ -f "$ANDROID_AVD_HOME/ci.avd/config.ini" ] || { echo "FAIL: ci.avd/config.ini missing"; exit 1; }
+          { echo "avd_home=$ANDROID_AVD_HOME"; ls -la "$ANDROID_AVD_HOME"; "$EMU" -version | head -3; } > evidence/avd-deps.txt 2>&1 || { cat evidence/avd-deps.txt; echo "FAIL: emulator -version"; exit 1; }
+          "$EMU" -list-avds > evidence/avd-list.txt 2>&1 || { cat evidence/avd-list.txt; echo "FAIL: emulator -list-avds"; exit 1; }
+          cat evidence/avd-list.txt >> evidence/avd-deps.txt
+          grep -qx ci evidence/avd-list.txt || { cat evidence/avd-deps.txt; echo "FAIL: avd ci not listed"; exit 1; }
+          ldd "$EMU" "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* > evidence/ldd.txt 2>&1 || { cat evidence/ldd.txt; echo "FAIL: ldd"; exit 1; }
+          cat evidence/ldd.txt >> evidence/avd-deps.txt
+          if grep -q "not found" evidence/ldd.txt; then grep "not found" evidence/ldd.txt; echo "FAIL: missing shared libs"; exit 1; fi
           echo "stage=emulator-start $(date -u +%T)"
-          nohup emulator -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > evidence/emulator.log 2>&1 &
+          nohup "$EMU" -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > evidence/emulator.log 2>&1 &
           echo $! > "$RUNNER_TEMP/emulator.pid"
           echo "emulator pid=$(cat "$RUNNER_TEMP/emulator.pid")"
           echo "stage=wait-for-device $(date -u +%T)"
