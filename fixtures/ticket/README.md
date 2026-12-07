@@ -81,6 +81,17 @@ parsers treat it like any other line, which in practice means ignoring it.
 **Folding**, used wherever two lines are compared: lowercase, then keep only letters
 and digits. `Rockefeller,Oslo` and `Rockefeller, Oslo` fold to the same key.
 
+## Redaction
+
+Blank **personal data only**: the buyer's names, order and ticket numbers, codes, seats and
+addresses. Keep every vendor line verbatim: terms, banners, disclaimers, venue and
+event text. A blanked vendor line hides what the parser must survive (F269: a fixture
+blanked most of an Eventim text layer, the parser passed, the real PDF failed, #801).
+A fixture may still contain `████` where the probe blanked lines nobody reviewed, but
+its `about` must then say "redacted because …" (or "blanked because …").
+`TicketFixtureRedactionTest` fails otherwise. Replace such lines with the real ones when
+reviewed.
+
 ## The rules
 
 ### One reading on its own
