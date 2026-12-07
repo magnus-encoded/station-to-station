@@ -1176,7 +1176,7 @@ private fun EventBottomBar(
 }
 
 @Composable
-private fun RecordPastAttendance(planned: Boolean, night: LocalDate?, onWasThere: () -> Unit) {
+internal fun RecordPastAttendance(planned: Boolean, night: LocalDate?, onWasThere: () -> Unit) {
     if (offersRecordPastAttendance(planned, night)) {
         Text(
             "I was there — record it",

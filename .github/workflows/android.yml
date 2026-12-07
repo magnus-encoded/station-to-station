@@ -54,6 +54,10 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Run fixture809 unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon testFixture809UnitTest
+
       - name: Build debug APK
         working-directory: android
         env:
@@ -101,4 +105,64 @@ jobs:
         with:
           name: app-measure
           path: android/app/build/outputs/apk/measure/*.apk
+          retention-days: 7
+
+      # The isolated attendance fixture (#809): a separate package id, no launcher link
+      # to the ordinary app, no permissions. Built beside the ordinary variants so one
+      # run proves the ordinary ids did not move and the fixture's is distinct.
+      - name: Build fixture809 and release APKs
+        working-directory: android
+        run: ./gradlew --no-daemon assembleFixture809 assembleRelease
+
+      - name: Check application ids, fixture isolation and artifact hashes
+        run: |
+          set -euo pipefail
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          out=android/app/build/outputs/apk
+          base=io.github.magnusencoded.stationtostation
+          apk() { ls "$out/$1"/*.apk | head -1; }
+          appid() { "$aapt2" dump badging "$1" | sed -n "s/^package: name='\([^']*\)'.*/\1/p"; }
+          debug=$(appid "$(apk debug)")
+          measure=$(appid "$(apk measure)")
+          release=$(appid "$(apk release)")
+          fixture=$(appid "$(apk fixture809)")
+          {
+            echo "### Application ids and artifact hashes"
+            echo "| variant | applicationId | sha256 |"
+            echo "| --- | --- | --- |"
+            for v in debug measure release fixture809; do
+              f=$(apk "$v")
+              echo "| $v | $(appid "$f") | $(sha256sum "$f" | cut -d' ' -f1) |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$debug" = "$base.debug" ]
+          [ "$measure" = "$base.debug" ]
+          [ "$release" = "$base" ]
+          [ "$fixture" = "$base.fixture809" ]
+          for other in "$debug" "$measure" "$release"; do [ "$fixture" != "$other" ]; done
+
+          badging=$("$aapt2" dump badging "$(apk fixture809)")
+          echo "$badging" | grep -q "launchable-activity: name='$base.fixture809.Fixture809Activity'"
+          [ "$(echo "$badging" | grep -c '^launchable-activity')" = 1 ]
+          "$aapt2" dump permissions "$(apk fixture809)" | tee fixture809-permissions.txt
+          if grep -E 'INTERNET|NETWORK|LOCATION|BLUETOOTH|CALENDAR|MEDIA|STORAGE|NEARBY|WIFI|NOTIFICATIONS|CONTACTS|FOREGROUND_SERVICE' fixture809-permissions.txt; then
+            echo "fixture809 requests an external permission"; exit 1
+          fi
+          "$aapt2" dump xmltree --file AndroidManifest.xml "$(apk fixture809)" > fixture809-manifest.txt
+          if grep -E 'MainActivity|GossipService|CopyReceiver|android:scheme|application/pdf' fixture809-manifest.txt; then
+            echo "fixture809 keeps an ordinary ingress"; exit 1
+          fi
+
+          for v in debug measure release; do
+            if unzip -p "$(apk $v)" 'classes*.dex' | grep -aq Fixture809; then
+              echo "$v contains fixture code"; exit 1
+            fi
+          done
+          unzip -p "$(apk fixture809)" 'classes*.dex' | grep -aq Fixture809Activity
+
+      - name: Upload fixture809 APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-fixture809
+          path: android/app/build/outputs/apk/fixture809/*.apk
           retention-days: 7
