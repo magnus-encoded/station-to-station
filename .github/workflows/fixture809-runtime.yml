@@ -68,9 +68,9 @@ jobs:
           "$EMU" -list-avds > evidence/avd-list.txt 2>&1 || { cat evidence/avd-list.txt; echo "FAIL: emulator -list-avds"; exit 1; }
           cat evidence/avd-list.txt >> evidence/avd-deps.txt
           grep -qx ci evidence/avd-list.txt || { cat evidence/avd-deps.txt; echo "FAIL: avd ci not listed"; exit 1; }
-          ldd "$EMU" "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* > evidence/ldd.txt 2>&1 || { cat evidence/ldd.txt; echo "FAIL: ldd"; exit 1; }
+          # Diagnostic only: raw ldd ignores the launcher's library environment; the actual launcher start and boot decide eligibility.
+          ldd "$EMU" "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* > evidence/ldd.txt 2>&1 || true
           cat evidence/ldd.txt >> evidence/avd-deps.txt
-          if grep -q "not found" evidence/ldd.txt; then grep "not found" evidence/ldd.txt; echo "FAIL: missing shared libs"; exit 1; fi
           echo "stage=emulator-start $(date -u +%T)"
           nohup "$EMU" -avd ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > evidence/emulator.log 2>&1 &
           echo $! > "$RUNNER_TEMP/emulator.pid"
