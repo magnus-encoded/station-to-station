@@ -52,10 +52,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          SDK_ROOT="${ANDROID_HOME%/}"
+          SDK_PLATFORM_TOOLS="$SDK_ROOT/platform-tools"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/emulator:$SDK_PLATFORM_TOOLS:$PATH"
           echo "stage=sdk-install $(date -u +%T)"
           (yes | timeout 30 sdkmanager --licenses >/dev/null) || true
           timeout 150 sdkmanager "emulator" "platform-tools" "$IMAGE" >evidence/sdkmanager.log 2>&1 || { tail -20 evidence/sdkmanager.log; echo "FAIL: sdkmanager"; exit 1; }
+          ADB="$SDK_PLATFORM_TOOLS/adb"
+          [ -x "$ADB" ] || { echo "FAIL: adb binary missing at $ADB"; exit 1; }
+          echo "$SDK_PLATFORM_TOOLS" >> "$GITHUB_PATH"
           sudo apt-get update -qq && sudo apt-get install -y -qq libpulse0 || { echo "FAIL: apt libpulse0"; exit 1; }
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
@@ -76,12 +81,12 @@ jobs:
           echo $! > "$RUNNER_TEMP/emulator.pid"
           echo "emulator pid=$(cat "$RUNNER_TEMP/emulator.pid")"
           echo "stage=wait-for-device $(date -u +%T)"
-          timeout 90 adb -s "$EXPECTED_SERIAL" wait-for-device || { echo "FAIL: device never appeared"; exit 1; }
+          timeout 90 "$ADB" -s "$EXPECTED_SERIAL" wait-for-device || { echo "FAIL: device never appeared"; exit 1; }
           echo "stage=boot-loop $(date -u +%T)"
           booted=0
           for i in $(seq 1 36); do
             kill -0 "$(cat "$RUNNER_TEMP/emulator.pid")" 2>/dev/null || { echo "FAIL: emulator process died"; exit 1; }
-            if [ "$(timeout 10 adb -s "$EXPECTED_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then booted=1; break; fi
+            if [ "$(timeout 10 "$ADB" -s "$EXPECTED_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then booted=1; break; fi
             sleep 5
           done
           [ "$booted" = 1 ] || { echo "FAIL: boot deadline (180s) exceeded"; exit 1; }
@@ -91,12 +96,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
+          ADB="${ANDROID_HOME%/}/platform-tools/adb"
+          [ -x "$ADB" ] || { echo "FAIL: adb binary missing at $ADB"; exit 1; }
+          RESOLVED_ADB="$(command -v adb || true)"
+          [ -n "$RESOLVED_ADB" ] && [ -x "$RESOLVED_ADB" ] || { echo "FAIL: adb not executable on PATH"; exit 1; }
+          [ "$(readlink -f "$RESOLVED_ADB")" = "$(readlink -f "$ADB")" ] || { echo "FAIL: PATH adb ($RESOLVED_ADB) does not match verified SDK adb ($ADB)"; exit 1; }
+          { echo "adb_path=$RESOLVED_ADB"; "$ADB" version; } | tee evidence/adb-version.txt
+          grep -q '^Android Debug Bridge version ' evidence/adb-version.txt
           {
             for p in ro.build.version.sdk ro.product.cpu.abi ro.product.cpu.abilist ro.system.product.cpu.abilist ro.dalvik.vm.native.bridge ro.product.model ro.kernel.qemu; do
-              echo "$p=$(adb -s "$EXPECTED_SERIAL" shell getprop $p | tr -d '\r')"
+              val=$("$ADB" -s "$EXPECTED_SERIAL" shell getprop "$p" | tr -d '\r')
+              echo "$p=$val"
             done
           } | tee evidence/target.txt
-          [ "$(adb devices | awk 'NR>1 && $2=="device"{print $1}')" = "$EXPECTED_SERIAL" ]
+          [ "$("$ADB" devices | awk 'NR>1 && $2=="device"{print $1}')" = "$EXPECTED_SERIAL" ]
           grep -q '^ro.kernel.qemu=1' evidence/target.txt
           grep -qi '^ro.product.model=.*\(sdk\|emulator\|pixel\)' evidence/target.txt
           grep -q '^ro.product.cpu.abi=x86_64' evidence/target.txt
@@ -107,13 +120,15 @@ jobs:
       - name: Install exact APK
         run: |
           set -euo pipefail
+          ADB="${ANDROID_HOME%/}/platform-tools/adb"
+          [ -x "$ADB" ] || { echo "FAIL: adb binary missing at $ADB"; exit 1; }
           # Target guard (above) already passed; re-check immediately before the first mutation.
-          [ "$(adb devices | awk 'NR>1 && $2=="device"{print $1}')" = "$EXPECTED_SERIAL" ]
-          [ "$(adb -s "$EXPECTED_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]
-          adb -s "$EXPECTED_SERIAL" install -r "$RUNNER_TEMP/fixture809.apk" | tee evidence/install.txt
+          [ "$("$ADB" devices | awk 'NR>1 && $2=="device"{print $1}')" = "$EXPECTED_SERIAL" ]
+          [ "$("$ADB" -s "$EXPECTED_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]
+          "$ADB" -s "$EXPECTED_SERIAL" install -r "$RUNNER_TEMP/fixture809.apk" | tee evidence/install.txt
           grep -q Success evidence/install.txt
-          adb -s "$EXPECTED_SERIAL" shell pm list packages | grep -c 'stationtostation' | tee evidence/package-count.txt
-          adb -s "$EXPECTED_SERIAL" shell pm list packages | grep -v 'stationtostation.fixture809' | grep stationtostation && exit 1 || true
+          "$ADB" -s "$EXPECTED_SERIAL" shell pm list packages | grep -c 'stationtostation' | tee evidence/package-count.txt
+          "$ADB" -s "$EXPECTED_SERIAL" shell pm list packages | grep -v 'stationtostation.fixture809' | grep stationtostation && exit 1 || true
 
       - name: Drive fixture UI and assert state
         timeout-minutes: 3
@@ -123,18 +138,22 @@ jobs:
         if: always()
         run: |
           mkdir -p evidence
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          SDK_ROOT="${ANDROID_HOME%/}"
+          ADB="$SDK_ROOT/platform-tools/adb"
+          export PATH="$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           {
             echo "date=$(date -u +%FT%TZ)"
+            echo "adb_path=$(command -v adb 2>&1 || true)"
             pid=$(cat "$RUNNER_TEMP/emulator.pid" 2>/dev/null || true)
             echo "emulator_pid=$pid"
             if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "emulator_process=alive"; else echo "emulator_process=dead-or-never-started"; fi
-            echo "--- adb devices"; timeout 10 adb devices 2>&1 || true
+            echo "--- adb devices"; timeout 10 "$ADB" devices 2>&1 || true
             echo "--- props"
             for p in sys.boot_completed ro.build.version.sdk ro.product.cpu.abi ro.product.cpu.abilist ro.dalvik.vm.native.bridge ro.product.model ro.kernel.qemu; do
-              echo "$p=$(timeout 10 adb -s "$EXPECTED_SERIAL" shell getprop $p 2>/dev/null | tr -d '\r')"
+              echo "$p=$(timeout 10 "$ADB" -s "$EXPECTED_SERIAL" shell getprop $p 2>/dev/null | tr -d '\r')"
             done
             echo "--- versions"
+            timeout 10 "$ADB" version 2>&1 || true
             timeout 20 emulator -version 2>&1 | head -5 || true
             timeout 20 sdkmanager --list_installed 2>&1 | grep -E 'emulator|platform-tools|system-images' || true
           } > evidence/runtime-state.txt 2>&1 || true
@@ -153,11 +172,11 @@ jobs:
       - name: Clean up own emulator (after capture and upload)
         if: always()
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          ADB="${ANDROID_HOME%/}/platform-tools/adb"
           pid=$(cat "$RUNNER_TEMP/emulator.pid" 2>/dev/null || true)
           # Only the emulator this job started: tracked PID, and only the expected serial.
-          if [ "$(timeout 10 adb -s "$EXPECTED_SERIAL" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" = 1 ]; then
-            timeout 20 adb -s "$EXPECTED_SERIAL" emu kill || true
+          if [ -x "$ADB" ] && [ "$(timeout 10 "$ADB" -s "$EXPECTED_SERIAL" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" = 1 ]; then
+            timeout 20 "$ADB" -s "$EXPECTED_SERIAL" emu kill || true
           fi
           if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then kill "$pid" || true; sleep 3; kill -9 "$pid" 2>/dev/null || true; fi
           exit 0

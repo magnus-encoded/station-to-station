@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drives the fixture809 UI on an emulator and asserts persisted + displayed state.
-Usage: fixture809_drive.py <outdir>. Needs adb on PATH and one booted emulator."""
-import json, os, re, subprocess, sys, time, traceback, xml.etree.ElementTree as ET
+Usage: fixture809_drive.py <outdir>. Resolves SDK adb (ANDROID_HOME/platform-tools/adb or PATH) for one booted emulator."""
+import json, os, re, shutil, subprocess, sys, time, traceback, xml.etree.ElementTree as ET
 from pathlib import Path
 
 PKG = "io.github.magnusencoded.stationtostation.fixture809"
@@ -20,16 +20,40 @@ EXPECTED_ABI = "x86_64"
 MUTATING = {"pm", "am", "input"}
 _guarded = [0.0]
 
+def _resolve_adb():
+    """Return verified (adb_path, version_line) or exit non-zero."""
+    android_home = os.environ.get("ANDROID_HOME", "").strip()
+    path_adb = shutil.which("adb")
+    if android_home:
+        sdk_adb = Path(android_home) / "platform-tools" / "adb"
+        if not (sdk_adb.is_file() and os.access(sdk_adb, os.X_OK)):
+            raise SystemExit(f"GUARD: verified SDK adb missing or not executable: {sdk_adb}")
+        if path_adb and Path(path_adb).resolve() != sdk_adb.resolve():
+            raise SystemExit(f"GUARD: PATH adb ({path_adb}) differs from verified SDK adb ({sdk_adb})")
+        adb_bin = str(sdk_adb)
+    else:
+        if not path_adb:
+            raise SystemExit("GUARD: adb not found on PATH and ANDROID_HOME is unset")
+        adb_bin = path_adb
+    ver = subprocess.run([adb_bin, "version"], capture_output=True, text=True, timeout=30)
+    if ver.returncode != 0 or "Android Debug Bridge version" not in ver.stdout:
+        raise SystemExit(f"GUARD: adb version failed ({adb_bin}): rc={ver.returncode} {ver.stderr.strip()}")
+    return adb_bin, ver.stdout.strip().splitlines()[0]
+
+ADB = ""
+
 class AdbError(Exception):
     """A failed adb call; an Exception (not SystemExit) so poll() can retry transient reads."""
 
 def _raw(*a):
-    return subprocess.run(["adb", "-s", SERIAL, *a], capture_output=True, text=True, timeout=120)
+    return subprocess.run([ADB, "-s", SERIAL, *a], capture_output=True, text=True, timeout=120)
 
 def guard():
     """Fail closed unless SERIAL is the single attached device and is a CI emulator."""
-    devs = subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=60).stdout.split("\n")[1:]
-    devs = [l.split()[0] for l in devs if l.strip() and l.split()[1] == "device"]
+    res = subprocess.run([ADB, "devices"], capture_output=True, text=True, timeout=60)
+    if res.returncode != 0:
+        raise SystemExit(f"GUARD: adb devices failed ({ADB}): rc={res.returncode} {res.stderr.strip()}")
+    devs = [l.split()[0] for l in res.stdout.split("\n")[1:] if l.strip() and len(l.split()) >= 2 and l.split()[1] == "device"]
     if devs != [SERIAL] or not SERIAL.startswith("emulator-"):
         raise SystemExit(f"GUARD: expected exactly [{SERIAL}] emulator, got {devs}")
     def prop(k): return _raw("shell", "getprop", k).stdout.strip()
@@ -121,11 +145,12 @@ def launch():
     adb("shell", "am", "start", "-W", "-n", f"{PKG}/.fixture809.Fixture809Activity", "-a", "android.intent.action.MAIN")
     time.sleep(3)
 
+ADB, ADB_VERSION = _resolve_adb()
 guard()
-report["guard"] = {"serial": SERIAL}
+report["guard"] = {"serial": SERIAL, "adb": ADB, "adb_version": ADB_VERSION}
 adb("shell", "pm", "clear", PKG, check=False)
 launch()
-def shot(n): (out / f"{n}.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+def shot(n): (out / f"{n}.png").write_bytes(subprocess.run([ADB, "-s", SERIAL, "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout)
 
 tap_text("Seed plans (nights ahead)")
 def seeded():
