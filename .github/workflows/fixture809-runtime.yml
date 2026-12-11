@@ -4,7 +4,7 @@ name: Fixture809 runtime verification
 on:
   workflow_dispatch:
   push:
-    branches: [ sts-drive/813-runtime-verifier ]
+    branches: [ sts-drive/813-runtime-verifier, sts-drive/issue813-path-repair ]
     paths: [ ".github/workflows/fixture809-runtime.yml", ".github/scripts/fixture809_*" ]
 
 permissions:
