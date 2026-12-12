@@ -142,7 +142,7 @@ def poll(name, fn, secs=30):
     raise SystemExit(f"{name} failed: {last}")
 
 def launch():
-    adb("shell", "am", "start", "-W", "-n", f"{PKG}/.fixture809.Fixture809Activity", "-a", "android.intent.action.MAIN")
+    adb("shell", "am", "start", "-W", "-n", f"{PKG}/io.github.magnusencoded.stationtostation.fixture809.Fixture809Activity", "-a", "android.intent.action.MAIN")
     time.sleep(3)
 
 ADB, ADB_VERSION = _resolve_adb()
