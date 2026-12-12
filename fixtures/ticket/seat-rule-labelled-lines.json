@@ -1,0 +1,50 @@
+{
+  "about": "SYNTHETIC, written to pin the seat rule's labelled lines (\"The seat\"): Seksjon, Rad and Sete on lines of their own under the date, read as one seat for the one Admission. It also pins that a seat line is never guessed as a name: without that, 'Seksjon: Parkett venstre' is the line under the date on a page with no caps line, and would be the venue.",
+  "readings": [
+    {
+      "origin": "ocr",
+      "lines": [
+        "Big Thief",
+        "17.03.2027",
+        "Seksjon: Parkett venstre",
+        "Rad: 12",
+        "Sete: 14",
+        "Sentrum Scene"
+      ]
+    }
+  ],
+  "barcodes": [
+    {
+      "symbology": "qr",
+      "payload": "SYNTHETIC-SEAT-LABELLED",
+      "page": 0
+    }
+  ],
+  "expected": {
+    "artist": {
+      "value": "Big Thief",
+      "support": "ocr"
+    },
+    "venue": {
+      "value": "Sentrum Scene",
+      "support": "ocr"
+    },
+    "date": {
+      "value": "17-03-2027",
+      "support": "ocr"
+    },
+    "admissions": [
+      {
+        "symbology": "qr",
+        "payload": "SYNTHETIC-SEAT-LABELLED",
+        "corroborated": false,
+        "seat": {
+          "section": "Parkett venstre",
+          "row": "12",
+          "seat": "14"
+        }
+      }
+    ],
+    "skipsPrompt": true
+  }
+}

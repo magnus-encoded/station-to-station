@@ -139,9 +139,32 @@ data class StoredAdmission(
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val original: String? = null,
+    /**
+     * Where this Admission's holder sits ([TicketSeat]), as three plain fields so one of
+     * the wrong type costs only itself: [section] when the ticket names one, and [row]
+     * and [seat] together or not at all ([seatOrNull]). Left out when null, as iOS
+     * leaves them, so a record with no seat is written as before.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val section: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val row: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val seat: String? = null,
 ) {
     /** The payload's bytes, or null where what is stored is not base64. */
     val payloadBytes: ByteArray? get() = payload.decodeAdmissionBase64()
+
+    /** The seat, where a row and a seat are both stored: half a seat is no seat to find. */
+    val seatOrNull: TicketSeat?
+        get() {
+            val row = row?.takeIf { it.isNotBlank() } ?: return null
+            val seat = seat?.takeIf { it.isNotBlank() } ?: return null
+            return TicketSeat(section?.takeIf { it.isNotBlank() }, row, seat)
+        }
 
     companion object {
         fun of(admission: Admission) = StoredAdmission(
@@ -150,6 +173,9 @@ data class StoredAdmission(
             page = admission.page,
             corroborated = admission.corroborated,
             original = admission.original,
+            section = admission.seat?.section,
+            row = admission.seat?.row,
+            seat = admission.seat?.seat,
         )
     }
 }
@@ -166,11 +192,20 @@ fun mergedAdmissions(kept: List<StoredAdmission>, added: List<StoredAdmission>):
     for (a in added) {
         if (seen.add(a.payloadKey())) {
             out += a
-        } else if (a.original != null) {
-            // The same ticket again, now with its file kept (#568): one stored before
-            // it, or by a phone that had no file, takes it rather than stay unshowable.
-            val i = out.indexOfFirst { it.payloadKey() == a.payloadKey() && it.original == null }
-            if (i >= 0) out[i] = out[i].copy(original = a.original)
+        } else {
+            if (a.original != null) {
+                // The same ticket again, now with its file kept (#568): one stored before
+                // it, or by a phone that had no file, takes it rather than stay unshowable.
+                val i = out.indexOfFirst { it.payloadKey() == a.payloadKey() && it.original == null }
+                if (i >= 0) out[i] = out[i].copy(original = a.original)
+            }
+            val seat = a.seatOrNull
+            if (seat != null) {
+                // The same ticket again, now with its seat read: one stored before
+                // seats were read takes it.
+                val i = out.indexOfFirst { it.payloadKey() == a.payloadKey() && it.seatOrNull == null }
+                if (i >= 0) out[i] = out[i].copy(section = seat.section, row = seat.row, seat = seat.seat)
+            }
         }
     }
     return out
@@ -224,7 +259,8 @@ object LegacyTicketQr : JsonTransformingSerializer<StoredAttendance>(StoredAtten
                 fields.filter { (key, value) ->
                     val primitive = value as? JsonPrimitive
                     when (key) {
-                        "payload", "symbology", "original" -> primitive != null && primitive.isString
+                        "payload", "symbology", "original", "section", "row", "seat" ->
+                            primitive != null && primitive.isString
                         "page" -> primitive != null && !primitive.isString && primitive.intOrNull != null
                         "corroborated" -> primitive != null && !primitive.isString && primitive.booleanOrNull != null
                         else -> false

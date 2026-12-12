@@ -60,6 +60,7 @@ import io.github.magnusencoded.stationtostation.data.ParsedTicket
 import io.github.magnusencoded.stationtostation.data.StoredAdmission
 import io.github.magnusencoded.stationtostation.data.StoredSetlistFmHit
 import io.github.magnusencoded.stationtostation.data.TicketOriginals
+import io.github.magnusencoded.stationtostation.data.TicketSeat
 import io.github.magnusencoded.stationtostation.data.admissionDrawing
 import io.github.magnusencoded.stationtostation.data.doorDrawing
 import io.github.magnusencoded.stationtostation.data.musicbrainz.MbArtist
@@ -141,6 +142,10 @@ internal fun cannotShowLine(symbology: String, page: AdmissionPage? = null): Str
     "${page?.label?.let { "Barcode $it" } ?: "This ticket's barcode"} (${zxingFormatName(symbology)}) " +
         "can't be shown by the app. Bring the original PDF to the door."
 
+/** The prompt's line for an Admission's seat: `Barcode 2 of 3: Section B · Row 5 · Seat 13`. */
+internal fun seatLine(seat: TicketSeat, page: AdmissionPage? = null): String =
+    "${page?.label?.let { "Barcode $it: " } ?: "Seat: "}${seat.label}"
+
 /** The prompt's line for an Admission that will be shown from its kept original (#568). */
 internal fun keptOriginalLine(symbology: String, page: AdmissionPage? = null): String =
     "${page?.label?.let { "Barcode $it" } ?: "This ticket's barcode"} (${zxingFormatName(symbology)}) " +
@@ -217,6 +222,16 @@ internal fun TicketAtTheDoor(admissions: List<StoredAdmission>) {
             )
             AtTheDoor.Checking -> Unit
         }
+    }
+    // Where this Admission's holder sits, under its own barcode: the next thing asked
+    // after the scan. Only an Admission the parse could pair with a seat has one.
+    admission.seatOrNull?.let { seat ->
+        Text(
+            seat.label,
+            color = Ink,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
     page.label?.let { label ->
         Row(
@@ -300,6 +315,12 @@ internal fun ConfirmAdmissions(parsed: ParsedTicket) {
                 }
             }
         }
+    }
+    // The seats the parse paired with a barcode, so the person sees them before Save.
+    admissions.forEachIndexed { i, a ->
+        val seat = a.seat ?: return@forEachIndexed
+        Spacer(Modifier.height(6.dp))
+        Text(seatLine(seat, AdmissionPage(i, admissions.size)), color = Ink, fontSize = 11.sp)
     }
     // Not Faint: these are the lines in the dialog that change what to bring.
     admissions.forEachIndexed { i, a ->
