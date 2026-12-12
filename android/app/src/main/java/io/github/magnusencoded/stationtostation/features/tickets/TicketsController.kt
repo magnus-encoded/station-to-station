@@ -242,6 +242,9 @@ class TicketsController(
         // What the setlist.fm list above "None of these" comes to. An edited
         // artist or date hid the list, so it neither chooses nor rejects anything.
         val answer = pending.setlistFm?.answer(artist, date, chosenSetlistId) ?: TicketSetlistFmAnswer.UNASKED
+        // Off the queue on the tap, as on iOS: a prompt left up over the writes reads as
+        // stuck, and a second Save would land the ticket twice.
+        update { it.answeringTicket(id) }
         scope.launch {
             val known = state().setlists + state().plannedGigs
             val confirmed = pending.confirmedAs(artist, venue, night, known)
@@ -272,7 +275,6 @@ class TicketsController(
                 // "None of these": every hit offered is not this night, and the lookup counts.
                 stampLookup(gigId, answer)
             }
-            update { it.answeringTicket(id) }
         }
     }
 

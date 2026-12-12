@@ -61,7 +61,13 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
         handleAuthIntent(intent)
-        handleTicketIntent(intent)
+        if (ticketIntentIsNew(
+                restored = savedInstanceState != null,
+                fromRecents = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0,
+            )
+        ) {
+            handleTicketIntent(intent)
+        }
         handleHandoverDebugIntent(intent)
         setContent {
             AppTheme {
@@ -411,6 +417,14 @@ fun AppNavigation(viewModel: AppViewModel) {
         viewModel.navigation.consumeLinkScreen()
     }
 }
+
+/**
+ * Whether [MainActivity.onCreate]'s intent is a ticket arriving now. Android hands the
+ * launching intent back on every re-creation ([restored]: rotation, theme change) and on
+ * a reopen from Recents ([fromRecents]); read again, the same PDF queues its confirm
+ * prompt again behind the one just answered. iOS reads each deposit off its inbox once.
+ */
+internal fun ticketIntentIsNew(restored: Boolean, fromRecents: Boolean): Boolean = !restored && !fromRecents
 
 /**
  * Which uri a ticket intent's pdf lives at (#411, #514) — pulled out of

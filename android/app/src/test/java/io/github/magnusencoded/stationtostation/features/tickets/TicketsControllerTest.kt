@@ -20,6 +20,8 @@ import io.github.magnusencoded.stationtostation.features.planning.PlanningContro
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -29,6 +31,7 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.Executor
 
 class TicketsControllerTest {
 
@@ -44,8 +47,10 @@ class TicketsControllerTest {
         return unsafeClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, T::class.java) as T
     }
 
-    private fun controller(fake: FakeState): TicketsController {
-        val scope = CoroutineScope(job + Dispatchers.Default)
+    private fun controller(
+        fake: FakeState,
+        scope: CoroutineScope = CoroutineScope(job + Dispatchers.Default),
+    ): TicketsController {
         // setlist.fm answers a search with no setlists with a 404.
         val setlistFm = SetlistFmClient(
             keySource = { SetlistFmKey("key", shared = false) },
@@ -59,6 +64,22 @@ class TicketsControllerTest {
             fake.state, fake.update, store, setlistFm, originals, unbuilt<Application>(), scope, planning,
             adoptSetlist = { _, _, _, _ -> true }, lookUpLocalGig = { _, _ -> true },
         )
+    }
+
+    /** Holds the controller's writes until [open], so a test can look at the state they have not touched yet. */
+    private class Gate : Executor {
+        private val held = mutableListOf<Runnable>()
+        private var opened = false
+
+        override fun execute(command: Runnable) {
+            val now = synchronized(this) { opened.also { if (!it) held += command } }
+            if (now) Dispatchers.Default.asExecutor().execute(command)
+        }
+
+        fun open() {
+            val waiting = synchronized(this) { opened = true; held.toList().also { held.clear() } }
+            waiting.forEach { Dispatchers.Default.asExecutor().execute(it) }
+        }
     }
 
     private fun settle() = runBlocking { job.children.toList().forEach { it.join() } }
@@ -137,6 +158,37 @@ class TicketsControllerTest {
         assertEquals(listOf(known), fake.current.plannedGigs)
         assertEquals(1, fake.current.attendanceByGig["g1"]?.admissions?.size)
         assertTrue(fake.current.pendingTickets.isEmpty())
+    }
+
+    @Test
+    fun `Save takes the ticket off the prompt before its writes land`() {
+        val ticket = pending()
+        val fake = FakeState(UiState(pendingTickets = listOf(ticket)))
+        val gate = Gate()
+        val tickets = controller(fake, CoroutineScope(job + gate.asCoroutineDispatcher()))
+
+        tickets.confirmPendingTicket(ticket.id, "Wilco", "Sentrum Scene", "14-09-2099")
+
+        assertTrue(fake.current.pendingTickets.isEmpty())
+        assertTrue(fake.current.plannedGigs.isEmpty())
+        gate.open()
+        settle()
+        assertEquals(1, fake.current.plannedGigs.size)
+    }
+
+    @Test
+    fun `a second Save on the same ticket lands it once`() {
+        val ticket = pending()
+        val fake = FakeState(UiState(pendingTickets = listOf(ticket)))
+        val gate = Gate()
+        val tickets = controller(fake, CoroutineScope(job + gate.asCoroutineDispatcher()))
+
+        tickets.confirmPendingTicket(ticket.id, "Wilco", "Sentrum Scene", "14-09-2099")
+        tickets.confirmPendingTicket(ticket.id, "Wilco", "Sentrum Scene", "14-09-2099")
+        gate.open()
+        settle()
+
+        assertEquals(1, fake.current.plannedGigs.size)
     }
 
     @Test
