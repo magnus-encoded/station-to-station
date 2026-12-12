@@ -503,7 +503,7 @@ private fun guess(lines: List<String>): Guess {
 
     if (found.artist == null || found.venue == null) {
         for ((index, line) in lines.withIndex()) {
-            if (index in dateLines || index in taken) continue
+            if (index in dateLines || index in taken || isInSentence(index, lines)) continue
             val (left, right) = readAtSeparator(line) ?: continue
             if (found.artist == null) found.artist = left
             if (found.venue == null) found.venue = right
@@ -514,7 +514,9 @@ private fun guess(lines: List<String>): Guess {
 
     if (found.artist != null && found.venue != null) return found
 
-    val pool = lines.indices.filter { it !in dateLines && it !in taken && isGuessable(lines[it]) }
+    val pool = lines.indices.filter {
+        it !in dateLines && it !in taken && isGuessable(lines[it]) && !isInSentence(it, lines)
+    }
     val shouty = pool.filter { isShouty(lines[it]) }
 
     // A vendor commonly styles the event and venue lines in caps ("SKAMBANKT",
@@ -553,6 +555,26 @@ private fun guess(lines: List<String>): Guess {
 }
 
 // --- Artist and venue ---
+
+/**
+ * Part of a sentence, not a name: a line of more than [SENTENCE_WORDS] words or one
+ * ending in `.` or `,`, or a line a sentence wraps across — the next line goes on in
+ * lowercase, or this one does. Eventim prints `Vennligst kontroller` / `billetten er
+ * satt opp med riktig arrangement, dato og tidspunkt`, and the two halves became the
+ * artist and venue. A band spelled in lowercase costs a field to type.
+ */
+private fun isInSentence(index: Int, lines: List<String>): Boolean {
+    val line = lines[index]
+    if (line.trim().split(Regex("\\s+")).size > SENTENCE_WORDS) return true
+    if (line.trimEnd().lastOrNull()?.let { it in ".," } == true) return true
+    if (startsLowercase(line) && index > 0) return true
+    return lines.getOrNull(index + 1)?.let(::startsLowercase) == true
+}
+
+private const val SENTENCE_WORDS = 8
+
+private fun startsLowercase(line: String): Boolean = line.firstOrNull()?.isLowerCase() == true
+
 
 /**
  * An artist line with a bracket or a spaced dash in it most likely carries a tour or
@@ -673,7 +695,7 @@ private val TICKET_WORDS = listOf("ticket", "billett", "biljett")
  */
 private fun isShouty(line: String): Boolean {
     val letters = line.filter { it.isLetter() }
-    if (letters.length < 2) return false
+    if (letters.length < 4) return false
     val upper = letters.count { it.isUpperCase() }
     return upper.toDouble() / letters.length >= 0.8
 }
