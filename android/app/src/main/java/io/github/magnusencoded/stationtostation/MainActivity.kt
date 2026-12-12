@@ -61,7 +61,10 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
         handleAuthIntent(intent)
-        handleTicketIntent(intent)
+        // A share is read once. A recreated Activity (rotation, process restore) or a
+        // relaunch from Recents still carries the intent it was first started with, and
+        // re-reading it reopened the confirm prompt after the ticket was saved (F285).
+        if (isFreshShare(savedInstanceState != null, intent.flags)) handleTicketIntent(intent)
         handleHandoverDebugIntent(intent)
         setContent {
             AppTheme {
@@ -433,3 +436,7 @@ internal fun <U : Any> sharedTicketUri(
         else -> null
     }
 }
+
+/** False for a recreated Activity or a relaunch from Recents: the share was already read. */
+internal fun isFreshShare(restored: Boolean, intentFlags: Int): Boolean =
+    !restored && intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
