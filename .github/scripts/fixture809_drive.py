@@ -163,21 +163,21 @@ def seeded():
     d, _ = state(); ids = TICKETS + NEG
     a = {i: attendance(d, i) for i in ids}
     return all(a.values()) and all(a[t]["provenance"] == "planned" for t in TICKETS) and a
-def _capture_seeded_timeout():
+def _capture_timeout(tag):
     try:
         _, raw = state()
-        (out / "state-seeded-timeout.json").write_text(raw)
+        (out / f"state-{tag}-timeout.json").write_text(raw)
     except Exception:
         pass
     try:
-        dump("layout-seeded-timeout")
+        dump(f"layout-{tag}-timeout")
     except Exception:
         pass
     try:
-        shot("seeded-timeout")
+        shot(f"{tag}-timeout")
     except Exception:
         pass
-a0 = poll("seeded", seeded, on_timeout=_capture_seeded_timeout); (out / "state-seeded.json").write_text(json.dumps(a0, indent=1))
+a0 = poll("seeded", seeded, on_timeout=lambda: _capture_timeout("seeded")); (out / "state-seeded.json").write_text(json.dumps(a0, indent=1))
 for t in TICKETS: assert len(a0[t].get("admissions", [])) == 1 and a0[t].get("checkedInAt") is None, a0[t]
 assert CTA not in texts_all(), "CTA offered while nights are ahead"
 shot("seeded")
@@ -188,10 +188,19 @@ shot("aged"); dump("layout-aged")
 for i in range(2):
     top(); b = find(CTA); assert b, f"CTA {i+1} unreachable"
     adb("shell", "input", "tap", *map(str, center(b))); time.sleep(2)
+    try:
+        _, raw = state()
+        (out / f"state-after-cta-{i+1}.json").write_text(raw)
+    except Exception:
+        pass
+    try:
+        shot(f"after-cta-{i+1}")
+    except Exception:
+        pass
 def attended():
     d, _ = state(); a = {t: attendance(d, t) for t in TICKETS}
     return all(v and v["provenance"] == "attended" for v in a.values()) and a
-a1 = poll("both-attended", attended)
+a1 = poll("both-attended", attended, on_timeout=lambda: _capture_timeout("both-attended"))
 (out / "state-after.json").write_text(json.dumps(a1, indent=1))
 for t in TICKETS:
     assert a1[t]["admissions"] == a0[t]["admissions"], "admissions changed"
