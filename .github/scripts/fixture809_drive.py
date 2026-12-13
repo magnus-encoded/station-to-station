@@ -86,7 +86,6 @@ def find(text, scrolls=12):
     for _ in range(scrolls):
         for t, b in dump():
             if t == text: return b
-        if expected.issubset(rows): break
         adb("shell", "input", "swipe", "540", "1700", "540", "700", "300")
     return None
 
@@ -109,6 +108,7 @@ def rows_all():
                 nxt = nodes[i + 1] if i + 1 < len(nodes) else ""
                 if nxt.startswith("future="): rows[t.split(" · ")[0]] = (t, nxt)
             else: other.append(t)
+        if expected.issubset(rows): break
         adb("shell", "input", "swipe", "540", "1700", "540", "700", "300")
     return rows, other
 
