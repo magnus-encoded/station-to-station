@@ -206,6 +206,7 @@ a1 = poll("both-attended", attended, on_timeout=lambda: _capture_timeout("both-a
 for t in TICKETS:
     assert a1[t]["admissions"] == a0[t]["admissions"], "admissions changed"
     assert a1[t].get("checkedInAt") is None, "checkedInAt set"
+tap_text("Reload from storage")
 poll("cta-gone", lambda: CTA not in texts_all())
 WANT = "future=false media=true admissions=1 checkedInAt=null"
 def ui_ok():
