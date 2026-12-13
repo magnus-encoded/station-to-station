@@ -86,6 +86,7 @@ def find(text, scrolls=12):
     for _ in range(scrolls):
         for t, b in dump():
             if t == text: return b
+        if expected.issubset(rows): break
         adb("shell", "input", "swipe", "540", "1700", "540", "700", "300")
     return None
 
@@ -100,7 +101,7 @@ def tap_text(text):
 def rows_all():
     """Ticket-id -> (header, status), read from the UI: each status line is the text node
     that follows its row's header node (header = '<id> · night ... · provenance')."""
-    top(); rows = {}; other = []
+    top(); rows = {}; other = []; expected = set(TICKETS + NEG)
     for _ in range(14):
         nodes = [t for t, _b in dump()]
         for i, t in enumerate(nodes):
@@ -212,10 +213,10 @@ def ui_ok():
     good = all(t in rows and rows[t][1] == WANT and rows[t][0].endswith("attended") for t in TICKETS)
     if good: (out / "ui-rows.json").write_text(json.dumps(rows, indent=1))
     return good and rows
-ts = poll("ui-after-tap", ui_ok); dump("layout-after"); shot("after")
+ts = poll("ui-after-tap", ui_ok, on_timeout=lambda: _capture_timeout("ui-after-tap")); dump("layout-after"); shot("after")
 adb("shell", "am", "force-stop", PKG); time.sleep(1); launch()
-a2 = poll("persisted-after-relaunch", attended)
-poll("ui-after-relaunch", ui_ok); dump("layout-relaunch"); shot("relaunch")
+a2 = poll("persisted-after-relaunch", attended, on_timeout=lambda: _capture_timeout("persisted-after-relaunch"))
+poll("ui-after-relaunch", ui_ok, on_timeout=lambda: _capture_timeout("ui-after-relaunch")); dump("layout-relaunch"); shot("relaunch")
 (out / "state-relaunch.json").write_text(json.dumps(a2, indent=1))
 report["result"] = "PASS"; (out / "report.json").write_text(json.dumps(report, indent=1))
 print("PASS")
