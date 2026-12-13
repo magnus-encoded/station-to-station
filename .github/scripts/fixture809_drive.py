@@ -129,7 +129,7 @@ def attendance(doc, gid):
             for v in o: walk(v)
     walk(doc); return hits[0] if hits else None
 
-def poll(name, fn, secs=30):
+def poll(name, fn, secs=30, on_timeout=None):
     end = time.time() + secs; last = None
     while time.time() < end:
         try:
@@ -139,6 +139,9 @@ def poll(name, fn, secs=30):
             last = repr(e); (out / f"poll-{name}-trace.txt").write_text(traceback.format_exc())
         time.sleep(1.5)
     report["steps"].append({name: f"FAIL {last}"}); (out / "report.json").write_text(json.dumps(report, indent=1))
+    if on_timeout:
+        try: on_timeout()
+        except Exception: pass
     raise SystemExit(f"{name} failed: {last}")
 
 def launch():
@@ -157,7 +160,21 @@ def seeded():
     d, _ = state(); ids = TICKETS + NEG
     a = {i: attendance(d, i) for i in ids}
     return all(a.values()) and all(a[t]["provenance"] == "planned" for t in TICKETS) and a
-a0 = poll("seeded", seeded); (out / "state-seeded.json").write_text(json.dumps(a0, indent=1))
+def _capture_seeded_timeout():
+    try:
+        _, raw = state()
+        (out / "state-seeded-timeout.json").write_text(raw)
+    except Exception:
+        pass
+    try:
+        dump("layout-seeded-timeout")
+    except Exception:
+        pass
+    try:
+        shot("seeded-timeout")
+    except Exception:
+        pass
+a0 = poll("seeded", seeded, on_timeout=_capture_seeded_timeout); (out / "state-seeded.json").write_text(json.dumps(a0, indent=1))
 for t in TICKETS: assert len(a0[t].get("admissions", [])) == 1 and a0[t].get("checkedInAt") is None, a0[t]
 assert CTA not in texts_all(), "CTA offered while nights are ahead"
 shot("seeded")
