@@ -120,14 +120,17 @@ def state():
     return json.loads(raw), raw
 
 def attendance(doc, gid):
-    hits = []
-    def walk(o):
-        if isinstance(o, dict):
-            if gid in o and isinstance(o[gid], dict) and "provenance" in o[gid]: hits.append(o[gid])
-            for v in o.values(): walk(v)
-        elif isinstance(o, list):
-            for v in o: walk(v)
-    walk(doc); return hits[0] if hits else None
+    if not isinstance(doc, dict):
+        return None
+    gigs = doc.get("gigs")
+    att = doc.get("gigAttendance")
+    if not isinstance(gigs, dict) or not isinstance(att, dict):
+        return None
+    for stable_id, gig in gigs.items():
+        if isinstance(gig, dict) and gig.get("setlistId") == gid:
+            claim = att.get(stable_id)
+            return claim if isinstance(claim, dict) and "provenance" in claim else None
+    return None
 
 def poll(name, fn, secs=30, on_timeout=None):
     end = time.time() + secs; last = None
