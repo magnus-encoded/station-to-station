@@ -60,9 +60,11 @@ class MainActivity : ComponentActivity() {
             !viewModel.state.value.launched && System.currentTimeMillis() - splashFrom < SPLASH_CAP_MS
         }
         super.onCreate(savedInstanceState)
-        handleAuthIntent(intent)
-        handleTicketIntent(intent)
-        handleHandoverDebugIntent(intent)
+        if (shouldHandleLaunchIntent(savedInstanceState != null, intent?.flags ?: 0)) {
+            handleAuthIntent(intent)
+            handleTicketIntent(intent)
+            handleHandoverDebugIntent(intent)
+        }
         setContent {
             AppTheme {
                 AppNavigation(viewModel)
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleAuthIntent(intent)
         handleTicketIntent(intent)
         handleHandoverDebugIntent(intent)
@@ -202,6 +205,12 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 }
+
+// Android replays the original launch intent on Activity recreation (rotation,
+// process death) and when returning from Recents; only a fresh launch should
+// act on it.
+internal fun shouldHandleLaunchIntent(hasSavedState: Boolean, intentFlags: Int): Boolean =
+    !hasSavedState && (intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
 
 // The spine's accent, the same amber the Line and the rungs are drawn in. It used to be
 // Spotify green, which every Material default then picked up — outlined text fields,
