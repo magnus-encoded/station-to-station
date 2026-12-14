@@ -54,6 +54,31 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      # Built before repo secrets enter the job so `instrumented` installs a
+      # credential-free pair without invoking Gradle or touching secrets.*.
+      - name: Build synthetic debug and device test APKs
+        working-directory: android
+        env:
+          SPOTIFY_CLIENT_ID: ''
+          SETLISTFM_API_KEY: ''
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: Upload synthetic debug APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-synthetic
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload synthetic device test APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-androidTest-synthetic
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Build debug APK
         working-directory: android
         env:
@@ -101,4 +126,76 @@ jobs:
         with:
           name: app-measure
           path: android/app/build/outputs/apk/measure/*.apk
+          retention-days: 7
+
+  instrumented:
+    needs: [ pre_job, build ]
+    if: needs.pre_job.outputs.should_skip != 'true' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Download synthetic debug APK
+        uses: actions/download-artifact@v7
+        with:
+          name: app-debug-synthetic
+          path: apks/debug
+
+      - name: Download synthetic device test APK
+        uses: actions/download-artifact@v7
+        with:
+          name: app-debug-androidTest-synthetic
+          path: apks/androidTest
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # android-emulator-runner splits `script` on newlines into separate `sh -c` calls,
+      # breaking line continuations, `set -euo pipefail`, and shell state across lines.
+      - name: Write instrumentation runner script
+        run: |
+          cat <<'EOF' > run-instrumented.sh
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p test-evidence
+          adb shell getprop ro.product.cpu.abilist > test-evidence/device-props.txt
+          adb install -r apks/debug/*.apk
+          adb install -r apks/androidTest/app-debug-androidTest.apk
+          adb logcat -c
+          set +e
+          adb shell am instrument -w -e class io.github.magnusencoded.stationtostation.MainActivityTicketLifecycleTest io.github.magnusencoded.stationtostation.debug.test/androidx.test.runner.AndroidJUnitRunner | tee test-evidence/instrumentation.log
+          status=$?
+          set -e
+          adb logcat -d > test-evidence/logcat.txt || true
+          if [ "$status" -ne 0 ] \
+            || tr -d '\r' < test-evidence/instrumentation.log | grep -q "FAILURES!!!" \
+            || ! tr -d '\r' < test-evidence/instrumentation.log | grep -qE '^OK \([1-9][0-9]* tests?\)'; then
+            adb shell dumpsys activity activities > test-evidence/activities.txt || true
+            exit 1
+          fi
+          EOF
+
+      # x86_64 google_apis images advertise arm64-v8a via libndk_translation.so,
+      # matching the arm64-only debug split downloaded above.
+      - name: Run Activity lifecycle regression test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash ./run-instrumented.sh
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-instrumented-failure-evidence
+          path: test-evidence/
+          if-no-files-found: ignore
           retention-days: 7
