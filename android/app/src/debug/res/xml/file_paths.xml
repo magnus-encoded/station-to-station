@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="gig_photos" path="gig_photos/" />
+    <cache-path name="synthetic_tickets" path="synthetic_tickets/" />
+</paths>
