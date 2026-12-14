@@ -24,12 +24,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-/**
- * Asserts [AppViewModel]'s real prompt queue around [ActivityScenario.recreate] rather than
- * driving Compose dialog UI: fresh CI app data starts on `SplashScreen` while
- * `TicketConfirmDialog` mounts on `StationTimelineScreen`, and this module carries no
- * Compose UI test or Espresso dependencies.
- */
 @RunWith(AndroidJUnit4::class)
 class MainActivityTicketLifecycleTest {
 
