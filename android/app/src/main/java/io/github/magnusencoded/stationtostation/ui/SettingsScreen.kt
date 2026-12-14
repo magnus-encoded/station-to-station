@@ -149,8 +149,9 @@ fun SettingsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
     onOpenHandover: () -> Unit = {},
+    initialOpenServiceId: String? = null,
 ) = MaterialTheme(colorScheme = FieldColours) {
-    SettingsField(viewModel, onBack, onOpenHandover)
+    SettingsField(viewModel, onBack, onOpenHandover, initialOpenServiceId)
 }
 
 /** What the phone itself has granted. Re-read on every resume: it changes in system settings. */
@@ -205,6 +206,7 @@ private fun SettingsField(
     viewModel: AppViewModel,
     onBack: () -> Unit,
     onOpenHandover: () -> Unit,
+    initialOpenServiceId: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -221,7 +223,7 @@ private fun SettingsField(
     val graph = remember(state, access) { serviceGraph(servicesAsKnown(state, access)) }
     // By id, not by node: the node is rebuilt every time state moves, and the open
     // sheet should follow it (a Save that lights setlist.fm turns its status amber).
-    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openId by rememberSaveable { mutableStateOf(initialOpenServiceId) }
 
     LaunchedEffect(state.error) {
         state.error?.let {
@@ -261,7 +263,8 @@ private fun SettingsField(
                 TextButton(onClick = onOpenHandover) { Text("Move to a new phone", color = Ink) }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "Build ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
+                    if (viewModel.isTestSeeded) "Build 1.0.0 · 0000000"
+                    else "Build ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
                     color = Faint,
                     fontSize = 11.sp,
                     maxLines = 1,

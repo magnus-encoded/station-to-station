@@ -172,7 +172,7 @@ fun ProgrammeScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
-    now: LocalDateTime = LocalDateTime.now(),
+    now: LocalDateTime = LocalDateTime.now(LocalClock.current),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

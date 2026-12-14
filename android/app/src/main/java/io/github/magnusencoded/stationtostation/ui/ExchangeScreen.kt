@@ -113,7 +113,9 @@ fun ExchangeScreen(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { viewModel.contacts.startExchange() }
     LaunchedEffect(Unit) {
-        permissionLauncher.launch(viewModel.contacts.exchangePermissions().toTypedArray())
+        if (!viewModel.isTestSeeded) {
+            permissionLauncher.launch(viewModel.contacts.exchangePermissions().toTypedArray())
+        }
     }
     // Being discoverable is opted into by standing here, not a background state — and
     // that goes for #257's LAN reconcile too, which is this screen's fourth radio rather
@@ -122,10 +124,12 @@ fun ExchangeScreen(
     // network for as long as the app was merely open — an app-foreground-wide trigger,
     // which is exactly what #257 excludes.
     DisposableEffect(Unit) {
-        viewModel.contacts.startContactExchange()
+        if (!viewModel.isTestSeeded) viewModel.contacts.startContactExchange()
         onDispose {
-            viewModel.contacts.stopExchange()
-            viewModel.contacts.stopContactExchange()
+            if (!viewModel.isTestSeeded) {
+                viewModel.contacts.stopExchange()
+                viewModel.contacts.stopContactExchange()
+            }
         }
     }
     // Whoever tapped, both phones leave for the woven view once the swap lands.
@@ -133,8 +137,15 @@ fun ExchangeScreen(
 
     // My share card for the QR/link fallback; null until I've set my username.
     var cardUri by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.mySetlistFmUser, state.spotifyConnected) {
-        cardUri = viewModel.contacts.myCardUri()?.toString()
+    LaunchedEffect(state.mySetlistFmUser, state.myCardName, state.spotifyConnected) {
+        cardUri = if (viewModel.isTestSeeded) {
+            val user = state.mySetlistFmUser.trim()
+            val name = state.myCardName.trim().ifEmpty { user }
+            if (name.isEmpty()) null
+            else "station-to-station://card?u=$user&n=$name&k=TESTKEY000000000000000000000000000000000000="
+        } else {
+            viewModel.contacts.myCardUri()?.toString()
+        }
     }
 
     val peers = state.exchangePeers
@@ -251,11 +262,12 @@ fun ExchangeScreen(
 @Composable
 private fun GossipRelayLine(friends: List<Friend>) {
     val status by GossipRadioStatus.status.collectAsStateWithLifecycle()
+    val clock = LocalClock.current
     // Only the "12s ago" changes with time; everything else on this line is event-driven.
-    var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(Unit) {
+    var now by remember(clock) { mutableStateOf(Instant.now(clock)) }
+    LaunchedEffect(clock) {
         while (true) {
-            now = Instant.now()
+            now = Instant.now(clock)
             delay(1000)
         }
     }

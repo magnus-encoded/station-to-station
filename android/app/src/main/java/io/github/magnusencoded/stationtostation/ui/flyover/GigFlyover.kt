@@ -141,7 +141,7 @@ fun GigFlyoverScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     // timelines are where that is known — so the lanes are asked for, cached-and-
     // complete being the common case, rather than presence being read off who happened
     // to hand over a photograph.
-    LaunchedEffect(Unit) { viewModel.contacts.loadFriendTimelines() }
+    LaunchedEffect(Unit) { if (!viewModel.isTestSeeded) viewModel.contacts.loadFriendTimelines() }
     val night = remember(
         media, state.friends, setlist.id, log, state.showsByFriend, checkedIn, witnessed,
         state.festivals,
@@ -197,7 +197,7 @@ fun CollectionFlyoverScreen(viewModel: AppViewModel, node: TimelineNode.Several,
     // out — it is not this rung's only one.
     BackHandler(onBack = onBack)
 
-    LaunchedEffect(Unit) { viewModel.contacts.loadFriendTimelines() }
+    LaunchedEffect(Unit) { if (!viewModel.isTestSeeded) viewModel.contacts.loadFriendTimelines() }
     val night = remember(
         node, state.mediaBySetlist, state.friends, state.logsByGig, state.showsByFriend,
         state.attendanceByGig, state.contactLight, state.festivals,

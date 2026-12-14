@@ -50,9 +50,45 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run unit tests
+      - name: Run unit tests and screenshot verification
         working-directory: android
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon verifyRoborazziDebug
+
+      - name: Verify screenshot suite ran
+        run: |
+          python3 - <<'PY'
+          import glob, sys, xml.etree.ElementTree as ET
+          files = sorted(glob.glob(
+              "android/app/build/test-results/testDebugUnitTest/"
+              "TEST-io.github.magnusencoded.stationtostation.screenshot.*ScreenshotsTest.xml"
+          ))
+          if not files:
+              sys.exit("No Roborazzi screenshot JUnit XML reports found")
+          total = skipped = failed = 0
+          for path in files:
+              root = ET.parse(path).getroot()
+              total += int(root.attrib.get("tests", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+              failed += int(root.attrib.get("failures", 0)) + int(root.attrib.get("errors", 0))
+          print(f"Roborazzi screenshot suite: {total} executed, {skipped} skipped, {failed} failed")
+          if total == 0:
+              sys.exit("Roborazzi screenshot suite executed 0 tests")
+          if skipped > 0:
+              sys.exit(f"Roborazzi screenshot suite skipped {skipped} tests")
+          if failed > 0:
+              sys.exit(f"Roborazzi screenshot suite failed {failed} tests")
+          PY
+
+      - name: Upload screenshot diff artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: roborazzi-diffs
+          path: |
+            android/app/build/outputs/roborazzi
+            android/app/build/reports/roborazzi
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Build debug APK
         working-directory: android

@@ -586,7 +586,21 @@ fun PendingTicket.confirmedAs(
         ?: ConfirmedTicket.Mint(artist.trim(), venue.trim(), night, parsed.admissions)
 }
 
-class AppViewModel(application: Application) : AndroidViewModel(application) {
+class AppViewModel private constructor(
+    application: Application,
+    skipStartup: Boolean,
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(application, skipStartup = false)
+
+    internal constructor(
+        application: Application,
+        initialState: UiState,
+    ) : this(application, skipStartup = true) {
+        _state.value = initialState
+    }
+
+    internal val isTestSeeded: Boolean = skipStartup
 
     companion object {
         /** setlist.fm's page size for attended lists — used to resume a cached spine. */
@@ -805,6 +819,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        if (!skipStartup) {
         viewModelScope.launch {
             _state.update {
                 it.copy(
@@ -886,6 +901,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // #87: the peer tapped, not me — their card arrived over the write characteristic.
         // Same landing as a tap, so one tap brings both people in.
         exchange.onFriendReceived = { friend -> viewModelScope.launch { contacts.bringIn(friend) } }
+        }
     }
 
     override fun onCleared() {
