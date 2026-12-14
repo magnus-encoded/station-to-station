@@ -85,7 +85,7 @@ internal fun AddGigDialog(
     var date by remember { mutableStateOf(initial?.date.orEmpty()) }
     var link by remember { mutableStateOf("") }
     var pasting by remember { mutableStateOf(false) }
-    val kind = nightKind(parseFmDate(date), LocalDate.now())
+    val kind = nightKind(parseFmDate(date), LocalDate.now(LocalClock.current))
 
     Dialog(onDismissRequest = onDismiss) {
         Column(

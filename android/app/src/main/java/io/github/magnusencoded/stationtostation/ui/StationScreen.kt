@@ -422,7 +422,7 @@ fun StationTimelineScreen(
         plannedGigs = state.plannedGigs,
         offer = state.checkInOffer,
         conflict = state.friendConflict,
-        checkInDue = { viewModel.gig.checkInDue() },
+        checkInDue = { !viewModel.isTestSeeded && viewModel.gig.checkInDue() },
         hasLocationPermission = { viewModel.gig.hasLocationPermission() },
         onOffer = { viewModel.gig.offerCheckIn() },
         onCheckIn = { viewModel.gig.checkIn(it) },
@@ -443,9 +443,9 @@ fun StationTimelineScreen(
         consumeJustConnected = { viewModel.contacts.consumeJustConnected() },
         toggleContactLight = { viewModel.toggleContactLight() },
         toggleLineHidden = { viewModel.navigation.toggleLineHidden(it) },
-        loadMoreSetlists = { viewModel.setlists.loadMoreSetlists() },
-        resolveFestivals = { viewModel.navigation.resolveFestivals() },
-        loadFriendTimelines = { viewModel.contacts.loadFriendTimelines() },
+        loadMoreSetlists = { if (!viewModel.isTestSeeded) viewModel.setlists.loadMoreSetlists() },
+        resolveFestivals = { if (!viewModel.isTestSeeded) viewModel.navigation.resolveFestivals() },
+        loadFriendTimelines = { if (!viewModel.isTestSeeded) viewModel.contacts.loadFriendTimelines() },
         timelinesLoading = { viewModel.state.value.timelinesLoading },
         consumeLinkedDate = { viewModel.navigation.consumeLinkedDate() },
         linkGig = { id, at -> viewModel.navigation.linkGig(id, at) },
@@ -483,7 +483,8 @@ fun StationTimelineScreen(
             // Which build is actually on the phone. It is installed over Wi-Fi from CI,
             // and answering that by hashing APKs cost more than it should have.
             Text(
-                "${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
+                if (viewModel.isTestSeeded) "1.0.0 · 0000000"
+                else "${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
                 color = Faint.copy(alpha = 0.5f),
                 fontSize = 9.sp,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 4.dp),

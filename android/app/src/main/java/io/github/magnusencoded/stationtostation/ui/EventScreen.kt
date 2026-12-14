@@ -212,7 +212,9 @@ fun StationEventScreen(
     ) { viewModel.gigMedia.loadGigPhotoSuggestions() }
     // Silent when permission isn't there yet — same guard as the prompt above,
     // so a gig already granted access just re-searches without another tap.
-    LaunchedEffect(setlist?.id) { viewModel.gigMedia.loadGigPhotoSuggestions() }
+    LaunchedEffect(setlist?.id) {
+        if (!viewModel.isTestSeeded) viewModel.gigMedia.loadGigPhotoSuggestions()
+    }
     // The disambiguation's answer, either way. It runs from this screen and until
     // now landed nowhere: "found them, songs are from X" was written into state and
     // no screen but Friends renders a notice, so the one gesture whose whole point
@@ -783,7 +785,7 @@ fun StationEventScreen(
                     }
                 }
                 if (!mineNight) item {
-                    val going = nightKind(setlist.localDate(), LocalDate.now()) == NightKind.GOING_TO
+                    val going = nightKind(setlist.localDate(), LocalDate.now(LocalClock.current)) == NightKind.GOING_TO
                     TextButton(
                         onClick = { viewModel.planning.joinGig(setlist) },
                         modifier = Modifier.padding(horizontal = 12.dp),
