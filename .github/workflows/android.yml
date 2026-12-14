@@ -153,6 +153,31 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # android-emulator-runner splits `script` on newlines into separate `sh -c` calls,
+      # breaking line continuations, `set -euo pipefail`, and shell state across lines.
+      - name: Write instrumentation runner script
+        run: |
+          cat <<'EOF' > run-instrumented.sh
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p test-evidence
+          adb shell getprop ro.product.cpu.abilist > test-evidence/device-props.txt
+          adb install -r apks/debug/*.apk
+          adb install -r apks/androidTest/app-debug-androidTest.apk
+          adb logcat -c
+          set +e
+          adb shell am instrument -w -e class io.github.magnusencoded.stationtostation.MainActivityTicketLifecycleTest io.github.magnusencoded.stationtostation.debug.test/androidx.test.runner.AndroidJUnitRunner | tee test-evidence/instrumentation.log
+          status=$?
+          set -e
+          adb logcat -d > test-evidence/logcat.txt || true
+          if [ "$status" -ne 0 ] \
+            || tr -d '\r' < test-evidence/instrumentation.log | grep -q "FAILURES!!!" \
+            || ! tr -d '\r' < test-evidence/instrumentation.log | grep -qE '^OK \([1-9][0-9]* tests?\)'; then
+            adb shell dumpsys activity activities > test-evidence/activities.txt || true
+            exit 1
+          fi
+          EOF
+
       # x86_64 google_apis images advertise arm64-v8a via libndk_translation.so,
       # matching the arm64-only debug split downloaded above.
       - name: Run Activity lifecycle regression test
@@ -164,27 +189,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set -euo pipefail
-            mkdir -p test-evidence
-            adb shell getprop ro.product.cpu.abilist > test-evidence/device-props.txt
-            adb install -r apks/debug/*.apk
-            adb install -r apks/androidTest/app-debug-androidTest.apk
-            adb logcat -c
-            set +e
-            adb shell am instrument -w \
-              -e class io.github.magnusencoded.stationtostation.MainActivityTicketLifecycleTest \
-              io.github.magnusencoded.stationtostation.debug.test/androidx.test.runner.AndroidJUnitRunner \
-              | tee test-evidence/instrumentation.log
-            status=$?
-            set -e
-            adb logcat -d > test-evidence/logcat.txt || true
-            if [ "$status" -ne 0 ] \
-              || tr -d '\r' < test-evidence/instrumentation.log | grep -q "FAILURES!!!" \
-              || ! tr -d '\r' < test-evidence/instrumentation.log | grep -qE '^OK \([1-9][0-9]* tests?\)'; then
-              adb shell dumpsys activity activities > test-evidence/activities.txt || true
-              exit 1
-            fi
+          script: bash ./run-instrumented.sh
 
       - name: Upload failure evidence
         if: failure()
